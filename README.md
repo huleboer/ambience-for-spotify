@@ -88,4 +88,6 @@ Google allows 100 searches a day.
 adb shell am start -n io.github.huleboer.hearth/.MainActivity --ez demo true   # example song, debug builds only
 ```
 
-The videos and thumbnails belong to their creators on YouTube. Not affiliated with YouTube, Google, Spotify or NVIDIA.
+## License
+
+[MIT](LICENSE), for the code. The videos and thumbnails, also in the screenshots, belong to their creators on YouTube. Not affiliated with YouTube, Google, Spotify or NVIDIA.
