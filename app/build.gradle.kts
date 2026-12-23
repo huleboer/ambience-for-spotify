@@ -73,7 +73,7 @@ dependencies {
     implementation("com.google.zxing:core:3.6.0")
     implementation("org.nanohttpd:nanohttpd:2.3.1")
     testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20250517")
+    testImplementation("org.json:json:20261213")
     testImplementation("com.squareup.okhttp3:mockwebserver3:5.5.1")
 }
 
