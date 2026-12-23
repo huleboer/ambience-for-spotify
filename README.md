@@ -88,6 +88,13 @@ Google allows 100 searches a day.
 adb shell am start -n io.github.huleboer.hearth/.MainActivity --ez demo true   # example song, debug builds only
 ```
 
+To test, build, install and start the app on your own TV in one go, put its address in `local.properties` (ignored by
+git) as `tv.address=<ip of the TV>:5555`, and run:
+
+```sh
+scripts/deploy.sh   # --skip-tests for a quicker push
+```
+
 ## License
 
 [MIT](LICENSE), for the code. The videos and thumbnails, also in the screenshots, belong to their creators on YouTube. Not affiliated with YouTube, Google, Spotify or NVIDIA.
