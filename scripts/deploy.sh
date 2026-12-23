@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Test, build, install and start Hearth on your own TV. Add --skip-tests for a quicker push.
+# Test, build, install and start the app on your own TV. Add --skip-tests for a quicker push.
 #
 # The TV's address is read from HEARTH_TV or from local.properties, which git ignores:
 #   tv.address=<ip of the TV>:5555
@@ -47,4 +47,4 @@ fi
 
 "$adb" -s "$tv" install -r app/build/outputs/apk/debug/app-debug.apk
 "$adb" -s "$tv" shell am start -n io.github.huleboer.hearth/.MainActivity
-echo "Hearth is installed and started on the TV."
+echo "Ambience for Spotify is installed and started on the TV."

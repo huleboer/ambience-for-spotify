@@ -1,6 +1,10 @@
 package io.github.huleboer.hearth
 
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.provider.Settings as SystemSettings
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
@@ -13,6 +17,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -34,16 +39,22 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -60,8 +71,17 @@ private val Cream = Color(0xFFF6E9DC)
 private val Ash = Color(0xFFC0A99B)
 private val SpotifyGreen = Color(0xFF1ED760)
 
+/** Lays everything out as on a TV, 540 dp high, and shrinks that to fit a phone. */
 @Composable
-fun HearthApp(model: AppModel, onPlayer: (PlayerView) -> Unit) {
+fun HearthApp(model: AppModel, onPlayer: (PlayerView) -> Unit) = BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black)) {
+    val density = LocalDensity.current
+    val scale = if (model.phone) minOf(maxWidth / 960.dp, maxHeight / 540.dp) else 1f
+    val fitted = if (model.phone) Density(density.density * scale, 1f) else density
+    CompositionLocalProvider(LocalDensity provides fitted) { Screen(model, onPlayer) }
+}
+
+@Composable
+private fun Screen(model: AppModel, onPlayer: (PlayerView) -> Unit) {
     var playing by remember { mutableStateOf(false) }
     // Stays up for a moment after playback starts, while YouTube still shows the title on top of the video.
     var covered by remember { mutableStateOf(true) }
@@ -97,8 +117,11 @@ fun HearthApp(model: AppModel, onPlayer: (PlayerView) -> Unit) {
                 modifier = Modifier.fillMaxSize(),
             )
             AnimatedVisibility(covered, enter = fadeIn(), exit = fadeOut(tween(1500))) { Cover(model.video.title) }
+            BackHandler(!model.menuOpen) { model.menuOpen = true }
             var cardTab by remember { mutableStateOf(false) }
             NowPlayingCard(model, visible = !model.menuOpen || cardTab)
+            if (model.showLyrics && !covered && (!model.menuOpen || cardTab)) SungLines(model)
+            if (!model.menuOpen) Box(Modifier.fillMaxSize().onTap { model.menuOpen = true })
             AnimatedVisibility(model.menuOpen, enter = fadeIn(), exit = fadeOut()) { Menu(model) { cardTab = it } }
             model.message?.let { Notice(it) }
         }
@@ -157,35 +180,36 @@ private fun BoxScope.NowPlayingCard(model: AppModel, visible: Boolean) {
             // During the crossfade the outgoing half must keep its own text.
             val own = remember(key) { mutableStateOf(song) }
             if (song.title to song.artist == key) own.value = song
-            SongCard(own.value, model.size.scale)
+            SongCard(own.value, model.size.scale, model.cardLook.alpha)
         } }
     }
 }
 
 @Composable
-private fun SongCard(song: NowPlaying, s: Float) {
+private fun SongCard(song: NowPlaying, s: Float, alpha: Float) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(song.fetchedAt) { while (true) { now = System.currentTimeMillis(); delay(1000) } }
-    val fade by animateFloatAsState(if (song.isPlaying) 1f else .6f, label = "paused")
+    val fade by animateFloatAsState(alpha * if (song.isPlaying) 1f else .6f, label = "card")
 
     Row(
-        Modifier.alpha(fade).width((330 * s).dp).clip(RoundedCornerShape((16 * s).dp)).background(Night.copy(alpha = .78f)).padding((10 * s).dp),
+        Modifier.alpha(fade).width((440 * s).dp).clip(RoundedCornerShape((16 * s).dp)).background(Night.copy(alpha = .78f)).padding((10 * s).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size((76 * s).dp).clip(RoundedCornerShape((8 * s).dp))
+            Modifier.size((48 * s).dp).clip(RoundedCornerShape((8 * s).dp))
                 .background(Brush.linearGradient(listOf(Color(0xFF8A3B1C), Color(0xFF2E3B55)))),
             contentAlignment = Alignment.Center,
         ) {
-            if (song.artUrl == null) Text("♪", color = Cream, fontSize = (34 * s).sp)
-            else AsyncImage(song.artUrl, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            val art = song.artUrl ?: song.art
+            if (art == null) Text("♪", color = Cream, fontSize = (22 * s).sp)
+            else AsyncImage(art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
         Column(Modifier.padding(start = (12 * s).dp, end = (4 * s).dp)) {
             Text(
-                if (song.isPlaying) "PLAYING ON SPOTIFY" else "PAUSED ON SPOTIFY",
+                (if (song.isPlaying) "Playing on " else "Paused on ").plus(song.source).uppercase(), maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = SpotifyGreen, fontSize = (9 * s).sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold,
             )
-            Text(song.title, color = Cream, fontSize = (17 * s).sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.title, color = Cream, fontSize = (17 * s).sp, lineHeight = (20 * s).sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(song.artist, color = Ash, fontSize = (13 * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Box(Modifier.padding(top = (7 * s).dp).fillMaxWidth().height((3 * s).dp).clip(CircleShape).background(Cream.copy(alpha = .2f))) {
                 val part = if (song.durationMs > 0) song.progressAt(now).toFloat() / song.durationMs else 0f
@@ -195,24 +219,89 @@ private fun SongCard(song: NowPlaying, s: Float) {
     }
 }
 
+/** The line that is being sung, with the next one below it. */
+@Composable
+private fun BoxScope.SungLines(model: AppModel) {
+    val song = model.nowPlaying ?: return
+    val lines = model.lyrics?.ifEmpty { null } ?: return
+    var index by remember(lines) { mutableIntStateOf(-1) }
+    LaunchedEffect(lines, song.fetchedAt) {
+        while (true) {
+            val at = song.progressAt(System.currentTimeMillis())
+            index = lines.indexOfLast { it.atMs <= at }
+            delay(100)
+        }
+    }
+    val s = model.size.scale
+    val atBottom = model.corner == Corner.BOTTOM_LEFT || model.corner == Corner.BOTTOM_RIGHT
+    val fade by animateFloatAsState(model.lyricsLook.alpha * if (song.isPlaying) 1f else .6f, label = "lyrics")
+    // Clear of the card when that is at the same edge.
+    val clear = (44 + 116 * s).dp
+    val place = when (model.lyricsPlace) {
+        LyricsPlace.TOP -> Modifier.align(Alignment.TopCenter).padding(top = if (atBottom) 36.dp else clear)
+        LyricsPlace.MIDDLE -> Modifier.align(Alignment.Center)
+        LyricsPlace.BOTTOM -> Modifier.align(Alignment.BottomCenter).padding(bottom = if (atBottom) clear else 36.dp)
+    }
+    Box(place.width(760.dp).alpha(fade)) {
+        Crossfade(index, animationSpec = tween(350), label = "line") { i ->
+            Column(
+                Modifier.fillMaxWidth().wrapContentWidth().background(Night.copy(alpha = .6f), RoundedCornerShape((16 * s).dp)).padding((20 * s).dp, (8 * s).dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                LyricText(lines.getOrNull(i)?.text.orEmpty().ifEmpty { "♪" }, Cream, 28 * s, FontWeight.Bold)
+                LyricText(lines.getOrNull(i + 1)?.text.orEmpty(), Ash, 18 * s, FontWeight.Medium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LyricText(text: String, color: Color, size: Float, weight: FontWeight) = Text(
+    text, color = color, fontSize = size.sp, lineHeight = (size * 1.25f).sp, fontWeight = weight, textAlign = TextAlign.Center,
+    maxLines = 2, overflow = TextOverflow.Ellipsis, style = TextStyle(shadow = Shadow(Color.Black, blurRadius = 14f)),
+    modifier = Modifier.padding(top = 4.dp),
+)
+
 // --- Menu
 
-private enum class Tab(val label: String) { VIDEOS("Videos"), ACCOUNTS("Accounts"), CARD("Song card") }
+/** The TV components only listen to the remote. */
+@Composable
+private fun Modifier.onTap(action: () -> Unit): Modifier {
+    val latest by rememberUpdatedState(action)
+    return pointerInput(Unit) { detectTapGestures { latest() } }
+}
+
+/** Android's own list of screens to mirror to. It finds the ones on the network you are on. */
+private fun Context.openCast(model: AppModel) {
+    try {
+        startActivity(Intent(SystemSettings.ACTION_CAST_SETTINGS))
+    } catch (_: ActivityNotFoundException) {
+        model.message = "Open the Google Home app, pick the TV and tap Cast my screen"
+    }
+}
+
+private enum class Tab(val label: String) { VIDEOS("Videos"), ACCOUNTS("Accounts"), SETTINGS("Settings") }
 
 @Composable
 private fun Menu(model: AppModel, onCardTab: (Boolean) -> Unit) {
     var tab by remember { mutableStateOf(Tab.VIDEOS) }
-    DisposableEffect(tab) { onCardTab(tab == Tab.CARD); onDispose { onCardTab(false) } }
+    DisposableEffect(tab) { onCardTab(tab == Tab.SETTINGS); onDispose { onCardTab(false) } }
     val first = remember { FocusRequester() }
-    BackHandler { model.menuOpen = false }
+    BackHandler(model.menuOpen) { model.menuOpen = false }
+    LaunchedEffect(Unit) { while (true) { model.refreshPairUrl(); delay(5000) } }
     LaunchedEffect(Unit) { first.requestFocus() }
 
     // The song card stays visible next to its own settings, so that you can see what you change.
-    val shade = if (tab == Tab.CARD) .35f else .9f
+    val shade = if (tab == Tab.SETTINGS) .35f else .9f
     Column(Modifier.fillMaxSize().background(Night.copy(alpha = shade)).padding(top = 28.dp)) {
         Row(Modifier.padding(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tab.entries.forEachIndexed { index, entry ->
+            Tab.entries.filter { it != Tab.ACCOUNTS || model.canLogIn }.forEachIndexed { index, entry ->
                 Choice(entry.label, tab == entry, if (index == 0) Modifier.focusRequester(first) else Modifier) { tab = entry }
+            }
+            if (model.phone) {
+                val context = LocalContext.current
+                Choice("Cast", false) { context.openCast(model) }
+                Choice("Close menu", false) { model.menuOpen = false }
             }
             if (model.busy) Text("Loading…", color = Ash)
         }
@@ -220,7 +309,7 @@ private fun Menu(model: AppModel, onCardTab: (Boolean) -> Unit) {
         when (tab) {
             Tab.VIDEOS -> Videos(model)
             Tab.ACCOUNTS -> Accounts(model)
-            Tab.CARD -> CardSettings(model)
+            Tab.SETTINGS -> Settings(model)
         }
     }
 }
@@ -228,7 +317,7 @@ private fun Menu(model: AppModel, onCardTab: (Boolean) -> Unit) {
 @Composable
 private fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Button(
-        onClick, modifier,
+        onClick, modifier.onTap(onClick),
         colors = ButtonDefaults.colors(
             containerColor = if (selected) Ember.copy(alpha = .3f) else Cream.copy(alpha = .1f), contentColor = Cream,
             focusedContainerColor = Ember, focusedContentColor = Night,
@@ -239,10 +328,10 @@ private fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifi
 @Composable
 private fun Videos(model: AppModel) {
     LazyColumn(contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(20.dp)) {
-        item { Search(model) }
+        if (model.youtube.configured) item { Search(model) }
         if (model.resultsTitle.isNotEmpty()) item(key = "results") { VideoRow(model.resultsTitle, model.results, model) }
-        item(key = "presets") { VideoRow("Fireplaces", PRESETS, model) }
         if (model.recent.isNotEmpty()) item(key = "recent") { VideoRow("Recently shown", model.recent, model) }
+        SCENES.forEach { (name, videos) -> item(key = name) { VideoRow(name, videos, model) } }
         if (model.playlists.isNotEmpty()) item(key = "playlists") {
             Column {
                 Heading("Your YouTube")
@@ -282,7 +371,7 @@ private fun Search(model: AppModel) {
         ) else Choice(query.text.toString().ifBlank { "Search YouTube…" }, false, Modifier.width(300.dp).focusRequester(button)) {
             if (model.youtubeConnected) editing = true else model.askForYouTube()
         }
-        listOf("Fireplace 4K", "Christmas", "Campfire", "Aquarium").forEach { word ->
+        listOf("Fireplace 4K", "Christmas", "Winter forest", "Tropical beach").forEach { word ->
             Choice(word, false) { model.search(if (word == "Christmas") "Christmas fireplace 4K" else word) }
         }
     }
@@ -301,7 +390,7 @@ private fun VideoRow(title: String, videos: List<Video>, model: AppModel) {
 @Composable
 private fun VideoCard(video: Video, current: Boolean, onClick: () -> Unit) {
     Card(
-        onClick, Modifier.width(196.dp),
+        onClick, Modifier.width(196.dp).onTap(onClick),
         colors = CardDefaults.colors(containerColor = Cream.copy(alpha = .08f), contentColor = Cream, focusedContainerColor = Cream, focusedContentColor = Night),
         border = CardDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, Ember))),
         scale = CardDefaults.scale(focusedScale = 1.06f),
@@ -323,67 +412,131 @@ private fun VideoCard(video: Video, current: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun Accounts(model: AppModel) {
-    LaunchedEffect(Unit) { while (true) { model.refreshPairUrl(); delay(5000) } }
-    Row(Modifier.padding(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(40.dp)) {
-        val code = model.deviceCode
-        Column(Modifier.width(270.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            val url = if (code != null) code.url else model.pairUrl
-            if (url == null) Text("Connect the TV to your home network to log in with your phone.", color = Cream)
-            else {
-                QrCode(url)
-                Text(
-                    if (code != null) "Scan and enter this code" else "Scan with your phone to log in",
-                    color = Cream, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(top = 12.dp),
-                )
-                if (code != null) Text(code.userCode, color = Ember, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text(url.removePrefix("http://").removePrefix("https://"), color = Ash, fontSize = 13.sp)
+    if (model.pairUrl == null) {
+        Text("Connect the TV to your home network to log in with your phone.", color = Cream, modifier = Modifier.padding(horizontal = 48.dp))
+        return
+    }
+    Row(Modifier.padding(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        PhoneCard("Music", if (model.spotifyConnected) null else model.spotifyUrl, Modifier.weight(1f)) {
+            when {
+                model.spotifyConnected -> {
+                    Text("Connected", color = SpotifyGreen, fontSize = 16.sp)
+                    model.spotifyProblem?.let { Text(it, color = Ember, fontSize = 14.sp) }
+                    Choice("Log out", false) { model.logoutSpotify() }
+                }
+                model.spotifyUrl != null -> Text("Scan to log in with Spotify", color = Cream, fontSize = 15.sp)
+                else -> {
+                    Text("No login needed", color = SpotifyGreen, fontSize = 16.sp)
+                    Text("Play music on a stereo in your home network" + (if (model.musicAccess) ", or in Spotify on this TV" else "") + ". The song shows up by itself.", color = Cream, fontSize = 15.sp)
+                    Text(if (model.speakerNames.isEmpty()) "Looking for stereos…" else "Found: " + model.speakerNames.joinToString(", "), color = Ash, fontSize = 14.sp)
+                }
             }
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            Account("Spotify", "Shows the song that is playing, on any of your devices.", model.spotifyConnected, model.spotifyProblem) {
-                if (model.spotifyConnected) Choice("Log out", false) { model.logoutSpotify() }
+        if (model.youtube.configured) PhoneCard("YouTube", if (model.youtubeConnected) null else model.youtubeUrl, Modifier.weight(1f)) {
+            when {
+                model.youtubeConnected -> {
+                    Text("Connected", color = SpotifyGreen, fontSize = 16.sp)
+                    Choice("Log out", false) { model.logoutYouTube() }
+                }
+                else -> {
+                    Text("Scan to log in with YouTube", color = Cream, fontSize = 15.sp)
+                    model.deviceCode?.let { Text(it.userCode, color = Ember, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+                }
             }
-            Account("YouTube", "For search and your own playlists. The fireplaces work without it.", model.youtubeConnected, null) {
-                if (model.youtubeConnected) Choice("Log out", false) { model.logoutYouTube() }
-                else if (model.youtube.configured && code == null) Choice("Get a login code", false) { model.loginYouTube() }
-            }
-            Text("The phone page can also send any YouTube link to the TV.", color = Ash, fontSize = 14.sp)
         }
     }
 }
 
 @Composable
-private fun Account(name: String, about: String, connected: Boolean, problem: String?, action: @Composable () -> Unit) {
-    Column(Modifier.fillMaxWidth().background(Cream.copy(alpha = .08f), RoundedCornerShape(16.dp)).padding(20.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(name, color = Cream, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Text(if (connected) "Connected" else "Not connected", color = if (connected) SpotifyGreen else Ash, fontSize = 14.sp, modifier = Modifier.padding(start = 12.dp))
-        }
-        Text(about, color = Ash, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 10.dp))
-        problem?.let { Text(it, color = Ember, fontSize = 14.sp, modifier = Modifier.padding(bottom = 10.dp)) }
-        action()
+private fun PhoneCard(name: String, qr: String?, modifier: Modifier, below: @Composable () -> Unit) {
+    Column(
+        modifier.background(Cream.copy(alpha = .08f), RoundedCornerShape(16.dp)).padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(name, color = Cream, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        qr?.let { QrCode(it) }
+        below()
     }
 }
 
 @Composable
-private fun QrCode(text: String) {
+private fun QrCode(text: String, size: Int = 180) {
     val image = remember(text) {
         val bits = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, mapOf(EncodeHintType.MARGIN to 2))
         Bitmap.createBitmap(bits.width, bits.height, Bitmap.Config.ARGB_8888).apply {
             for (y in 0 until height) for (x in 0 until width) setPixel(x, y, if (bits[x, y]) 0xFF1B1210.toInt() else -1)
         }.asImageBitmap()
     }
-    Image(image, "QR code", Modifier.size(210.dp).clip(RoundedCornerShape(12.dp)), filterQuality = FilterQuality.None)
+    Image(image, "QR code", Modifier.size(size.dp).clip(RoundedCornerShape(12.dp)), filterQuality = FilterQuality.None)
 }
 
 @Composable
-private fun CardSettings(model: AppModel) {
-    // Centred, to stay clear of the card in every corner.
-    Column(Modifier.fillMaxSize().wrapContentSize(BiasAlignment(0f, -.35f)).background(Night.copy(alpha = .85f), RoundedCornerShape(16.dp)).padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Where", color = Cream, fontSize = 18.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { Corner.entries.forEach { Choice(it.label, model.corner == it) { model.choose(it) } } }
-        Text("Size", color = Cream, fontSize = 18.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) { CardSize.entries.forEach { Choice(it.label, model.size == it) { model.choose(it) } } }
-        if (model.nowPlaying == null) Text("The card shows up when Spotify is playing.", color = Ash, fontSize = 14.sp)
+private fun Settings(model: AppModel) {
+    // At the other edge than the song card, so that you can see what you change.
+    val atBottom = model.corner == Corner.BOTTOM_LEFT || model.corner == Corner.BOTTOM_RIGHT
+    Row(
+        Modifier.fillMaxSize().padding(bottom = 24.dp).wrapContentSize(BiasAlignment(0f, if (atBottom) -1f else 1f))
+            .background(Night.copy(alpha = .85f), RoundedCornerShape(16.dp)).padding(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(32.dp),
+    ) {
+        Column(Modifier.width(570.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Setting("Song card") { Corner.entries.forEach { Choice(it.label, model.corner == it) { model.choose(it) } } }
+            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                Column(Modifier.width(306.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Setting("Size") { CardSize.entries.forEach { Choice(it.label, model.size == it) { model.choose(it) } } }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Setting("Card transparency") { Look.entries.forEach { Choice(it.label, model.cardLook == it) { model.chooseCardLook(it) } } }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                Column(Modifier.width(306.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Setting("Lyrics") {
+                        Choice("Off", !model.showLyrics) { model.chooseLyrics(null) }
+                        LyricsPlace.entries.forEach { Choice(it.label, model.showLyrics && model.lyricsPlace == it) { model.chooseLyrics(it) } }
+                    }
+                }
+                if (model.showLyrics) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Setting("Lyrics transparency") { Look.entries.forEach { Choice(it.label, model.lyricsLook == it) { model.chooseLyricsLook(it) } } }
+                }
+            }
+            val hint = when {
+                model.nowPlaying == null && model.speakerNames.isNotEmpty() -> "Shows what plays on: " + model.speakerNames.joinToString(", ")
+                model.nowPlaying == null -> "The card shows up when music is playing."
+                model.showLyrics && model.lyrics?.isEmpty() == true -> "No timed lyrics found for this song."
+                else -> null
+            }
+            hint?.let { Text(it, color = Ash, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+        }
+        if (model.phone) Column(Modifier.width(200.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            val context = LocalContext.current
+            Text("Your own video", color = Cream, fontSize = 16.sp)
+            Text("Tap Share in the YouTube app and pick this app.", color = Ash, fontSize = 13.sp)
+            if (!model.musicAccess) {
+                Text("Songs from Spotify", color = Cream, fontSize = 16.sp)
+                Text("Give notification access, so that the app can see what Spotify plays. It reads no notifications.", color = Ash, fontSize = 13.sp)
+                Choice("Give access", false) {
+                    try {
+                        context.startActivity(Intent(SystemSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                    } catch (_: ActivityNotFoundException) {
+                        model.message = "Look for Notification access in the phone's settings"
+                    }
+                }
+            }
+        }
+        model.pairUrl?.let { url ->
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Your own video", color = Cream, fontSize = 16.sp)
+                QrCode(url, 140)
+                Text("Scan to send a YouTube link", color = Ash, fontSize = 12.sp)
+                Text(url.removePrefix("http://"), color = Ash, fontSize = 11.sp)
+            }
+        }
     }
+}
+
+@Composable
+private fun Setting(name: String, choices: @Composable RowScope.() -> Unit) {
+    Text(name, color = Cream, fontSize = 16.sp)
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), content = choices)
 }

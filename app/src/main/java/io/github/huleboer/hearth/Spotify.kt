@@ -17,6 +17,13 @@ data class NowPlaying(
     val progressMs: Long,
     val isPlaying: Boolean,
     val fetchedAt: Long = System.currentTimeMillis(),
+    /** Null for podcasts. */
+    val album: String? = null,
+    val leadArtist: String = artist,
+    /** The cover as a picture, when there is no address for it. */
+    val art: Any? = null,
+    /** What it plays on, for the card. */
+    val source: String = "Spotify",
 ) {
     fun progressAt(now: Long) =
         (if (isPlaying) progressMs + now - fetchedAt else progressMs).coerceIn(0, durationMs.coerceAtLeast(0))
@@ -141,6 +148,8 @@ class Spotify(
                 durationMs = item.optLong("duration_ms"),
                 progressMs = json.optLong("progress_ms"),
                 isPlaying = json.optBoolean("is_playing"),
+                album = item.optJSONObject("album")?.optString("name"),
+                leadArtist = artists?.optJSONObject(0)?.optString("name").orEmpty(),
             )
         }
 

@@ -1,7 +1,16 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Your own IDs from local.properties, which git ignores, so that you don't have to type them on the phone.
+val local = Properties().apply { rootProject.file("local.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) } }
+val ownIds = mapOf(
+    "SPOTIFY_CLIENT_ID" to "spotify.clientId", "SPOTIFY_REDIRECT" to "spotify.redirect",
+    "GOOGLE_CLIENT_ID" to "google.clientId", "GOOGLE_CLIENT_SECRET" to "google.clientSecret",
+)
 
 android {
     namespace = "io.github.huleboer.hearth"
@@ -12,6 +21,15 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0"
+    }
+    buildTypes {
+        // Only in debug builds: a release may be shared, and must not carry your IDs.
+        debug { ownIds.forEach { (name, key) -> buildConfigField("String", name, "\"${local.getProperty(key, "").trim()}\"") } }
+        // Signed like the debug build, so that one can be installed on top of the other without losing the settings.
+        release {
+            signingConfig = signingConfigs.getByName("debug")
+            ownIds.keys.forEach { buildConfigField("String", it, "\"\"") }
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {

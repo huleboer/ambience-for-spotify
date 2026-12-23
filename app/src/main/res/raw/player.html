@@ -29,6 +29,12 @@ function show(id) {
   wanted = id;
   if (ready) { player.mute(); player.loadVideoById(id); }
 }
+// Starts over just before the end, so that YouTube never gets to show its end screen. ENDED above is the fallback.
+setInterval(function () {
+  if (!ready || player.getPlayerState() !== YT.PlayerState.PLAYING) return;
+  var length = player.getDuration(), live = (player.getVideoData() || {}).isLive;
+  if (!live && length > 10 && player.getCurrentTime() > length - 1.5) player.seekTo(0, true);
+}, 250);
 // Keeps the fire burning all evening, also if YouTube pauses or the network drops for a while.
 setInterval(function () {
   if (!ready) return;

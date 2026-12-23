@@ -3,6 +3,7 @@ package io.github.huleboer.hearth
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Color
+import android.view.MotionEvent
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceRequest
@@ -35,6 +36,9 @@ class PlayerView(
         }
         addJavascriptInterface(Bridge(), "hearth")
     }
+
+    /** A tap must open the menu, not pause the video. */
+    override fun dispatchTouchEvent(event: MotionEvent) = false
 
     fun show(id: String) {
         require(YouTube.ID.matches(id))
