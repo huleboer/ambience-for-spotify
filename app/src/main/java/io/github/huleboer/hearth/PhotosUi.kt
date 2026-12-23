@@ -107,10 +107,10 @@ private const val BETWEEN_SECONDS = 6
 internal fun PhotoSettings(model: AppModel) = Row(Modifier.padding(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Show photos", color = Cream, fontSize = 16.sp)
-        PhotoShow.entries.chunked(2).forEach { row ->
+        PhotoShow.entries.filter { !BuildConfig.STORE || it == PhotoShow.OFF || it == PhotoShow.ALWAYS }.chunked(2).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { row.forEach { Choice(it.label, model.photoShow == it, help = it.help) { model.choose(it) } } }
         }
-        Setting("A new photo every") { listOf(8 to "8 s", 15 to "15 s", 30 to "30 s", 60 to "1 min").forEach { (s, name) -> Choice(name, model.photoSeconds == s, help = "Each photo stays for this long. Between songs it is always 6 seconds.") { model.choosePhotoSeconds(s) } } }
+        Setting("A new photo every") { listOf(8 to "8 s", 15 to "15 s", 30 to "30 s", 60 to "1 min").forEach { (s, name) -> Choice(name, model.photoSeconds == s, help = "Each photo stays for this long." + if (BuildConfig.STORE) "" else " Between songs it is always 6 seconds.") { model.choosePhotoSeconds(s) } } }
         val count = listOfNotNull(
             model.ownCount.takeIf { it > 0 }?.let { "$it sent from phones" }, model.googleCount.takeIf { it > 0 }?.let { "$it from Google Photos" },
         ).joinToString(", ")
@@ -122,7 +122,7 @@ internal fun PhotoSettings(model: AppModel) = Row(Modifier.padding(horizontal = 
                 else -> "$count. Left and right change the photo while they are on screen."
             }, color = if (model.photosProblem != null) Ember else Ash, fontSize = 14.sp,
         )
-        if (!model.google.configured) Text("Albums from Google Photos need a Google app ID, see the README.", color = Ash, fontSize = 13.sp)
+        if (!model.google.configured && !BuildConfig.STORE) Text("Albums from Google Photos need a Google app ID, see the README.", color = Ash, fontSize = 13.sp)
     }
     model.guestUrl?.let { PhoneCard("From phones", it, Modifier.width(230.dp)) { Text("Guests can scan this too. It only lets them send photos.", color = Cream, fontSize = 13.sp) } }
     if (model.google.configured) PhoneCard("Google Photos", if (model.googleConnected) model.googleAlbums else model.googleUrl, Modifier.width(230.dp)) {

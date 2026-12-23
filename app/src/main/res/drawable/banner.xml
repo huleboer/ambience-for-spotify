@@ -1,4 +1,0 @@
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item><shape><size android:width="320dp" android:height="180dp"/><gradient android:type="radial" android:gradientRadius="170dp" android:startColor="#5A2A14" android:endColor="#1B1210"/></shape></item>
-    <item android:drawable="@drawable/flame"/>
-</layer-list>

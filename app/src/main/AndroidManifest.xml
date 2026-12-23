@@ -5,8 +5,6 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <queries><package android:name="com.google.android.youtube.tv" /></queries>
-
     <!-- allowBackup=false and no_transfer: login tokens must not leave the device, also not when you move to a new one.
          usesCleartextTraffic: speakers in the home network only speak http. Everything on the internet uses https. -->
     <application
@@ -14,7 +12,7 @@
         android:dataExtractionRules="@xml/no_transfer"
         android:banner="@drawable/banner"
         android:icon="@drawable/icon"
-        android:label="Ambience for Spotify"
+        android:label="${label}"
         android:theme="@style/Theme.Hearth"
         android:usesCleartextTraffic="true">
         <activity
@@ -27,28 +25,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
-            <!-- "Share" in the YouTube app. Only a video's ID is taken from the text. -->
-            <intent-filter>
-                <action android:name="android.intent.action.SEND" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <data android:mimeType="text/plain" />
-            </intent-filter>
         </activity>
-        <activity
-            android:name=".OverYouTube"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:launchMode="singleTask"
-            android:taskAffinity="io.github.huleboer.hearth.over"
-            android:theme="@style/Theme.Hearth.Over" />
-        <activity
-            android:name=".Opener"
-            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
-            android:excludeFromRecents="true"
-            android:exported="false"
-            android:taskAffinity="io.github.huleboer.hearth.over"
-            android:theme="@style/Theme.Hearth.Over" />
         <!-- Reads nothing itself. Its notification access lets the app see what Spotify on this TV is playing. -->
         <service
             android:name=".MusicAccess"

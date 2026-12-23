@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- What the store edition leaves out: everything about YouTube. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries><package android:name="com.google.android.youtube.tv" /></queries>
+
+    <application>
+        <activity android:name=".MainActivity" android:exported="true">
+            <!-- "Share" in the YouTube app. Only a video's ID is taken from the text. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".OverYouTube"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="io.github.huleboer.hearth.over"
+            android:theme="@style/Theme.Hearth.Over" />
+        <activity
+            android:name=".Opener"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="io.github.huleboer.hearth.over"
+            android:theme="@style/Theme.Hearth.Over" />
+    </application>
+</manifest>

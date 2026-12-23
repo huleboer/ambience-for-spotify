@@ -41,8 +41,8 @@ internal val CardSize.help get() = when (this) {
 }
 internal fun Look.help(what: String) = when (this) {
     Look.NONE -> "$what stands out clearly."
-    Look.SOME -> "The video shines a little through."
-    Look.MORE -> "The video shines through a lot, so $what draws little attention."
+    Look.SOME -> "The background shines a little through."
+    Look.MORE -> "The background shines through a lot, so $what draws little attention."
 }
 internal val LyricsPlace.help get() = when (this) {
     LyricsPlace.TOP -> "Shows the line being sung, and the next one, at the top."
@@ -75,16 +75,16 @@ internal val Quality.help get() = when (this) {
     Quality.LOW -> "The least data and work, but clearly blurry."
 }
 internal val PhotoShow.help get() = when (this) {
-    PhotoShow.OFF -> "Only videos. The photos stay on the TV."
-    PhotoShow.ALWAYS -> "Photos all the time, instead of videos. The least work for the device."
+    PhotoShow.OFF -> "No photos. The photos stay on the TV."
+    PhotoShow.ALWAYS -> "Photos all the time, instead of the usual background. The least work for the device."
     PhotoShow.NO_VIDEO -> "Music videos when a song has one, and photos the rest of the time. Needs Music videos under Player."
     PhotoShow.BETWEEN -> "Three photos at each new song, then the video again."
 }
 internal val BarPlace.help get() = when (this) {
     BarPlace.OFF -> "No bar menu. It stays on the TV, ready for next time."
-    BarPlace.SIDE -> "The menu is always beside the video, on the other side than the song. A long one turns its pages."
+    BarPlace.SIDE -> "The menu is always beside the picture, on the other side than the song. A long one turns its pages."
     BarPlace.BETWEEN -> "The whole menu for a moment at each new song."
-    BarPlace.BOTH -> "Beside the video all the time, and large at each new song."
+    BarPlace.BOTH -> "Beside the picture all the time, and large at each new song."
 }
 internal val BarSource.help get() = when (this) {
     BarSource.TEXT -> "The menu you wrote on the phone page."

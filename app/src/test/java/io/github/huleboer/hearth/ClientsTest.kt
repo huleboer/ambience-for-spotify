@@ -353,6 +353,21 @@ class ClientsTest {
         assertNull("someone else's playlist", spotify.next("Q", 3)[0].addedBy)
     }
 
+    @Test fun whichPlaylist() {
+        fun from(uri: String?) = Spotify.parse(org.json.JSONObject("""{"item":{"name":"S"},"context":${uri?.let { """{"uri":"$it"}""" }}}"""))!!.playlist
+        assertEquals("abc", from("spotify:playlist:abc"))
+        assertEquals(Spotify.LIKED, from("spotify:user:me:collection"))
+        assertNull("an album", from("spotify:album:abc"))
+        assertNull(from(null))
+        assertEquals("Liked Songs", spotify.playlistName(Spotify.LIKED))
+        values["spotify_refresh"] = "R"
+        answer("""{"access_token":"A"}""")
+        answer("""{"name":" Winter evenings "}""")
+        assertEquals("Winter evenings", spotify.playlistName("abc"))
+        answer("""{"queue":[]}""")
+        assertEquals("the DJ has no list to look in", emptyList<NextSong>(), spotify.next(Spotify.DJ, 3))
+    }
+
     @Test fun nothingPlaying() {
         values["spotify_refresh"] = "R"
         answer("""{"access_token":"A"}""")

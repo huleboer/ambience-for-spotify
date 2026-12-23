@@ -76,6 +76,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 internal val Night = Color(0xFF1B1210)
 internal val Ember = Color(0xFFFFA45C)
@@ -98,9 +99,9 @@ fun HearthApp(model: AppModel, onChange: (Player) -> Unit, onPlayer: (PlayerView
 private fun Screen(model: AppModel, onChange: (Player) -> Unit, onPlayer: (PlayerView?) -> Unit) {
     var playing by remember { mutableStateOf(false) }
     // Stays up for a moment after playback starts, while YouTube still shows the title on top of the video.
-    var covered by remember { mutableStateOf(true) }
+    var covered by remember { mutableStateOf(!BuildConfig.STORE) }
     val video = model.clip?.video ?: model.video
-    LaunchedEffect(video.id) { covered = true }
+    LaunchedEffect(video.id) { covered = !BuildConfig.STORE }
     LaunchedEffect(video.id, playing) { if (playing) { delay(3500); covered = false } }
     LaunchedEffect(model.message) { if (model.message != null) { delay(6000); model.message = null } }
 
@@ -108,7 +109,7 @@ private fun Screen(model: AppModel, onChange: (Player) -> Unit, onPlayer: (Playe
     var sought by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     LaunchedEffect(sought) { if (sought != null) { delay(1800); sought = null } }
 
-    val wind: (Int) -> Unit = { by -> if (model.over) model.youtubeApp.wind(by) { at, length -> sought = at to length } else player?.seek(by) }
+    val wind: (Int) -> Unit = { by -> if (BuildConfig.STORE) model.turnScene(if (by > 0) 1 else -1) else if (model.over) model.youtubeApp.wind(by) { at, length -> sought = at to length } else player?.seek(by) }
     if (model.over) BelowIsYouTube(model) { playing = it }
 
     var photos by remember { mutableStateOf(false) }
@@ -131,15 +132,17 @@ private fun Screen(model: AppModel, onChange: (Player) -> Unit, onPlayer: (Playe
                         Key.MediaPrevious, Key.MediaRewind, Key.ChannelDown -> -1
                         else -> if (model.arrowsSkip && !photos) direction else 0
                     }
-                    if (song != 0 && model.nowPlaying != null) {
+                    // In the menu the arrows only move the marker, and the other keys must not reach the player below.
+                    if (model.menuOpen) song != 0 && direction == 0 || it.key == Key.MediaFastForward || it.key == Key.MediaRewind
+                    else if (song != 0 && model.nowPlaying != null) {
                         if (it.type == KeyEventType.KeyDown && it.nativeKeyEvent.repeatCount == 0) model.skip(song > 0)
                         true
-                    } else if (!model.menuOpen && direction != 0) {
+                    } else if (direction != 0) {
                         // Faster the longer you hold it: many of the videos last ten hours.
                         val held = it.nativeKeyEvent.repeatCount
-                        if (it.type == KeyEventType.KeyDown) if (photos) { if (held == 0) model.turnPhoto(direction) } else if (model.clip != null) model.moveClip(direction * if (held < 5) 250L else 1_000L) else wind(direction * if (held < 5) 10 else if (held < 20) 60 else 180)
+                        if (it.type == KeyEventType.KeyDown && (held == 0 || !BuildConfig.STORE)) if (photos) { if (held == 0) model.turnPhoto(direction) } else if (model.clip != null) model.moveClip(direction * if (held < 5) 250L else 1_000L) else wind(direction * if (held < 5) 10 else if (held < 20) 60 else 180)
                         true
-                    } else if (!model.menuOpen && open) {
+                    } else if (open) {
                         if (it.type == KeyEventType.KeyUp) model.menuOpen = true
                         true
                     } else false
@@ -148,7 +151,8 @@ private fun Screen(model: AppModel, onChange: (Player) -> Unit, onPlayer: (Playe
             // A new player when Android has stopped the old one. Not at once, to let the memory shortage pass.
             var broken by remember { mutableStateOf(false) }
             LaunchedEffect(broken) { if (broken) { delay(3000); broken = false } }
-            if (!broken && !model.over) AndroidView(
+            if (BuildConfig.STORE) { if (!model.photosFill) SceneView(model.scene, Modifier.fillMaxSize()) }
+            else if (!broken && !model.over) AndroidView(
                 onRelease = { it.destroy(); if (player === it) player = null; onPlayer(null) },
                 factory = { context ->
                     PlayerView(context, { playing = it }, { code ->
@@ -163,7 +167,7 @@ private fun Screen(model: AppModel, onChange: (Player) -> Unit, onPlayer: (Playe
                 modifier = Modifier.fillMaxSize(),
             )
             // Another app's picture can't be changed, only covered.
-            if (model.over && model.night) Box(Modifier.fillMaxSize().background(Color(0xA8221004)))
+            if ((model.over || BuildConfig.STORE) && model.night) Box(Modifier.fillMaxSize().background(Color(0xA8221004)))
             AnimatedVisibility(covered, enter = fadeIn(), exit = fadeOut(tween(1500))) { Cover(video.title) }
             Slideshow(model, waiting = covered && model.clip != null) { photos = it }
             CoverOverLinks(model, model.linksUp && !photos)
@@ -182,7 +186,8 @@ private fun Screen(model: AppModel, onChange: (Player) -> Unit, onPlayer: (Playe
                 detectHorizontalDragGestures(onDragStart = { moved = 0f }) { _, by ->
                     moved += by
                     val steps = (moved / 16.dp.toPx()).toInt()
-                    if (steps != 0) { if (photos) model.turnPhoto(-steps.coerceIn(-1, 1)) else if (model.clip != null) model.moveClip(steps * 250L) else wind(steps * 30); moved -= steps * 16.dp.toPx() }
+                    if (steps != 0 && BuildConfig.STORE && !photos) { if (abs(steps) >= 4) { wind(-steps); moved = 0f } }
+                    else if (steps != 0) { if (photos) model.turnPhoto(-steps.coerceIn(-1, 1)) else if (model.clip != null) model.moveClip(steps * 250L) else wind(steps * 30); moved -= steps * 16.dp.toPx() }
                 }
             })
             sought?.let { (at, length) -> if (!model.menuOpen) SeekBar(at, length) }
@@ -258,13 +263,13 @@ private fun BoxScope.NowPlayingCard(model: AppModel, visible: Boolean) {
             // During the crossfade the outgoing half must keep its own text.
             val own = remember(key) { mutableStateOf(song) }
             if (song.title to song.artist == key) own.value = song
-            SongCard(own.value, if (model.showNext && !model.menuOpen) model.nextSongs else emptyList(), model.size.scale, model.cardLook.alpha, model.night, model.songBox)
+            SongCard(own.value, if (model.showNext && !model.menuOpen) model.nextSongs else emptyList(), model.playlistName, if (model.menuOpen) null else model.nextUnknown, model.size.scale, model.cardLook.alpha, model.night, model.songBox)
         } }
     }
 }
 
 @Composable
-private fun SongCard(song: NowPlaying, next: List<NextSong>, s: Float, alpha: Float, night: Boolean, box: Boolean) = ProvideTextStyle(
+private fun SongCard(song: NowPlaying, next: List<NextSong>, playlist: String?, nextUnknown: String?, s: Float, alpha: Float, night: Boolean, box: Boolean) = ProvideTextStyle(
     // Straight on the video the text needs a shadow to be readable.
     if (box) LocalTextStyle.current else LocalTextStyle.current.copy(shadow = Shadow(Color.Black, blurRadius = 10f)),
 ) {
@@ -294,12 +299,14 @@ private fun SongCard(song: NowPlaying, next: List<NextSong>, s: Float, alpha: Fl
             )
             Text(song.title, color = ink, fontSize = (17 * s).sp, lineHeight = (20 * s).sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(song.artist, color = faint, fontSize = (13 * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            playlist?.let { Text("Playlist: $it", color = faint, fontSize = (12 * s).sp, lineHeight = (16 * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Box(Modifier.padding(top = (7 * s).dp).fillMaxWidth().height((3 * s).dp).clip(CircleShape).background(Cream.copy(alpha = .2f))) {
                 val part = if (song.durationMs > 0) song.progressAt(now).toFloat() / song.durationMs else 0f
                 Box(Modifier.fillMaxHeight().fillMaxWidth(part).background(if (night) faint else Ember))
             }
-            if (next.isNotEmpty()) Column(Modifier.padding(top = (7 * s).dp)) {
+            if (next.isNotEmpty() || nextUnknown != null) Column(Modifier.padding(top = (7 * s).dp)) {
                 Text("NEXT", color = faint, fontSize = (9 * s).sp, lineHeight = (14 * s).sp, letterSpacing = 1.sp, fontWeight = FontWeight.Bold)
+                if (next.isEmpty()) Text(nextUnknown.orEmpty(), color = faint, fontSize = (12.5f * s).sp, lineHeight = (18 * s).sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 next.forEach { song ->
                     Text(
                         buildAnnotatedString {
@@ -391,8 +398,8 @@ private fun BoxScope.SungLines(model: AppModel) {
     val atBottom = model.corner == Corner.BOTTOM_LEFT || model.corner == Corner.BOTTOM_RIGHT
     val fade by animateFloatAsState(model.lyricsLook.alpha * if (song.isPlaying) 1f else .6f, label = "lyrics")
     // Clear of the card when that is at the same edge.
-    val next = if (model.showNext && !model.menuOpen) model.nextSongs.size else 0
-    val clear = (44 + (116 + if (next > 0) 21 + 18 * next else 0) * s).dp
+    val next = if (!model.showNext || model.menuOpen) 0 else if (model.nextUnknown != null) 1 else model.nextSongs.size
+    val clear = (44 + (116 + (if (model.playlistName != null) 16 else 0) + if (next > 0) 21 + 18 * next else 0) * s).dp
     val place = when (model.lyricsPlace) {
         LyricsPlace.TOP -> Modifier.align(Alignment.TopCenter).padding(top = if (atBottom) 36.dp else clear)
         LyricsPlace.MIDDLE -> Modifier.align(Alignment.Center)
@@ -523,7 +530,14 @@ private enum class Tab(val label: String, val help: String) {
     LYRICS("Lyrics", "The words of the song, while they are sung."),
     PUB("Pub", "For bars: the menu on the screen, and check-ins from Untappd."),
     PLAYER("Player", "What plays the videos, music videos, sound and quality."),
-    SETTINGS("Settings", "The song card, the clock, night mode and the remote."),
+    SETTINGS("Settings", "The song card, the clock, night mode and the remote.");
+
+    fun shown(model: AppModel) = when (this) {
+        ACCOUNTS -> model.canLogIn
+        LYRICS, PLAYER -> !BuildConfig.STORE
+        PHOTOS, GUESTS, PUB -> !model.phone
+        else -> true
+    }
 }
 
 @Composable
@@ -541,8 +555,8 @@ private fun Menu(model: AppModel, onChange: (Player) -> Unit, onCardTab: (Boolea
     val shade = if (tab == Tab.SETTINGS || tab == Tab.LYRICS) .35f else .9f
     Column(Modifier.fillMaxSize().background(Night.copy(alpha = shade)).padding(top = 28.dp)) {
         Row(Modifier.padding(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tab.entries.filter { (it != Tab.ACCOUNTS || model.canLogIn) && (it != Tab.PUB && it != Tab.PHOTOS && it != Tab.GUESTS || !model.phone) }.forEachIndexed { index, entry ->
-                Choice(entry.label, tab == entry, if (index == 0) Modifier.focusRequester(first) else Modifier, entry.help) { tab = entry }
+            Tab.entries.filter { it.shown(model) }.forEachIndexed { index, entry ->
+                Choice(if (BuildConfig.STORE && entry == Tab.VIDEOS) "Scenes" else entry.label, tab == entry, if (index == 0) Modifier.focusRequester(first) else Modifier, entry.help) { tab = entry }
             }
             if (model.phone) {
                 val context = LocalContext.current
@@ -552,9 +566,9 @@ private fun Menu(model: AppModel, onChange: (Player) -> Unit, onCardTab: (Boolea
             if (model.busy) Text("Loading…", color = Ash)
         }
         Spacer(Modifier.height(18.dp))
-        val own = tab == Tab.VIDEOS || tab == Tab.SETTINGS || tab == Tab.LYRICS // no room, or inside the panel
+        val own = tab == Tab.VIDEOS && !BuildConfig.STORE || tab == Tab.SETTINGS || tab == Tab.LYRICS // no room, or inside the panel
         Box(Modifier.weight(1f)) { when (tab) {
-            Tab.VIDEOS -> Videos(model)
+            Tab.VIDEOS -> if (BuildConfig.STORE) Scenes(model) else Videos(model)
             Tab.PHOTOS -> PhotoSettings(model)
             Tab.MUSIC -> Music(model)
             Tab.GUESTS -> GuestSettings(model)
@@ -580,6 +594,25 @@ internal fun Choice(label: String, selected: Boolean, modifier: Modifier = Modif
             focusedContainerColor = Ember, focusedContentColor = Night,
         ),
     ) { Text(label) }
+}
+
+@Composable
+private fun Scenes(model: AppModel) = Column(Modifier.padding(horizontal = 48.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+    val help = LocalHelp.current
+    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        Scene.entries.forEach { scene ->
+            val choose = { model.choose(scene); model.menuOpen = false }
+            Card(
+                choose, Modifier.width(196.dp).onFocusChanged { if (it.isFocused) help.value = Help(scene.label, scene.help) }.onTap(choose),
+                colors = CardDefaults.colors(containerColor = Cream.copy(alpha = .08f), contentColor = Cream, focusedContainerColor = Cream, focusedContentColor = Night),
+                border = CardDefaults.border(focusedBorder = Border(androidx.compose.foundation.BorderStroke(3.dp, Ember))), scale = CardDefaults.scale(focusedScale = 1.06f),
+            ) {
+                SceneView(scene, Modifier.fillMaxWidth().aspectRatio(16f / 9), moving = false)
+                Text(scene.label, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(10.dp, 8.dp))
+            }
+        }
+    }
+    Text(if (model.phone) "Swipe sideways to change the scene." else "Left and right change the scene too. For your own pictures, open Photos.", color = Ash, fontSize = 14.sp)
 }
 
 @Composable
@@ -709,6 +742,22 @@ private fun Music(model: AppModel) {
                 Choice("Cancel the countdown", false, help = "The music plays on.") { model.stopMusicAt(null); model.menuOpen = false }
             }
         }
+        if (!model.phone && !model.musicAccess) Column(Modifier.padding(horizontal = 48.dp).width(620.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) { MusicAccessChoice(model) }
+    }
+}
+
+/** Says what the access is for before Android asks, as Google Play wants. */
+@Composable
+private fun MusicAccessChoice(model: AppModel) {
+    val context = LocalContext.current
+    Text("Songs from Spotify on this device", color = Cream, fontSize = 16.sp)
+    Text("To show the song and change it, the app needs notification access. It only uses it to ask Android what Spotify plays. It reads no notifications, and nothing leaves the device.", color = Ash, fontSize = 13.sp)
+    Choice("Give access", false, help = "Opens Android's own list, where you turn it on or off. The app works without it, with stereos in your home network.") {
+        try {
+            context.startActivity(Intent(SystemSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        } catch (_: ActivityNotFoundException) {
+            model.message = "Look for Notification access in Android's settings, under Apps and Special app access"
+        }
     }
 }
 
@@ -802,7 +851,7 @@ private fun Settings(model: AppModel) {
                 }
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Setting("Song box") {
-                        Choice("Off", !model.songBox, help = "The text lies straight on the video, with a shadow.") { model.chooseSongBox(false) }
+                        Choice("Off", !model.songBox, help = "The text lies straight on the background, with a shadow.") { model.chooseSongBox(false) }
                         Choice("On", model.songBox, help = "A dark box behind the text. Easiest to read.") { model.chooseSongBox(true) }
                     }
                 }
@@ -817,13 +866,13 @@ private fun Settings(model: AppModel) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (model.spotifyConnected) Setting("Next songs") {
                         listOf(0, 3, 5, 10).forEach { Choice(if (it == 0) "Off" else "$it", model.nextCount == it, help = if (it == 0) "Only the song that plays now." else "The next $it songs below the song, with who added them. Spotify doesn't tell them for all its own playlists.") { model.chooseNext(it) } }
-                    } else {
+                    } else if (!BuildConfig.STORE) {
                         Text("Next songs", color = Cream, fontSize = 16.sp)
                         Text("Needs a Spotify login, see the README.", color = Ash, fontSize = 13.sp, modifier = Modifier.width(190.dp))
                     }
                 }
                 if (!model.phone) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) { Setting("Left and right keys") {
-                Choice("Wind video", !model.arrowsSkip, help = "Left and right wind the video, or move a music video a little if it is out of step. Rewind and fast forward still change the song.") { model.chooseArrows(false) }
+                Choice(if (BuildConfig.STORE) "Change scene" else "Wind video", !model.arrowsSkip, help = if (BuildConfig.STORE) "Left and right change the scene, or the photo while photos are on. Rewind and fast forward change the song." else "Left and right wind the video, or move a music video a little if it is out of step. Rewind and fast forward still change the song.") { model.chooseArrows(false) }
                 Choice("Change song", model.arrowsSkip, help = "Right is the next song and left the one before. For remotes without rewind and fast forward.") { model.chooseArrows(true) }
             } }
             }
@@ -837,21 +886,13 @@ private fun Settings(model: AppModel) {
         }
         if (model.phone) Column(Modifier.width(200.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val context = LocalContext.current
-            Text("Your own video", color = Cream, fontSize = 16.sp)
-            Text("Tap Share in the YouTube app and pick this app.", color = Ash, fontSize = 13.sp)
-            if (!model.musicAccess) {
-                Text("Songs from Spotify", color = Cream, fontSize = 16.sp)
-                Text("Give notification access, so that the app can see what Spotify plays. It reads no notifications.", color = Ash, fontSize = 13.sp)
-                Choice("Give access", false) {
-                    try {
-                        context.startActivity(Intent(SystemSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                    } catch (_: ActivityNotFoundException) {
-                        model.message = "Look for Notification access in the phone's settings"
-                    }
-                }
+            if (!BuildConfig.STORE) {
+                Text("Your own video", color = Cream, fontSize = 16.sp)
+                Text("Tap Share in the YouTube app and pick this app.", color = Ash, fontSize = 13.sp)
             }
+            if (!model.musicAccess) MusicAccessChoice(model)
         }
-        model.pairUrl?.let { url ->
+        if (!BuildConfig.STORE) model.pairUrl?.let { url ->
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Your own video", color = Cream, fontSize = 16.sp)
                 QrCode(url, 140)
@@ -904,7 +945,7 @@ private fun LyricsSettings(model: AppModel) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Setting("Box") {
-                    Choice("Off", !model.lyricsBox, help = "The words lie straight on the video, with a shadow.") { model.chooseLyricsBox(false) }
+                    Choice("Off", !model.lyricsBox, help = "The words lie straight on the background, with a shadow.") { model.chooseLyricsBox(false) }
                     Choice("On", model.lyricsBox, help = "A dark box behind the words. Easiest to read.") { model.chooseLyricsBox(true) }
                 }
             }

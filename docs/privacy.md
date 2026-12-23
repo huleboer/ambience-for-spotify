@@ -1,11 +1,11 @@
 # Privacy
 
-Ambience for Spotify has no server, no account, no ads and no tracking. Whoever made it receives nothing.
+Ambience for Spotify and Ambience TV have no server, no account, no ads and no tracking. Whoever made it receives nothing.
 
 **Kept on your device only:** settings, the logins you choose to make, photos, bar menus and the guest codes (the name and password of your Wi-Fi) you send to it, and the videos you picked.
 They are left out of backups, and are gone when you uninstall the app or clear its data. You can log out and remove photos in the app.
 
-**Sent to others, only for what you use:**
+**Sent to others, only for what you use.** In Ambience TV, the Google Play edition, only the two last lines apply:
 
 | To | What | When |
 |---|---|---|
@@ -16,6 +16,7 @@ They are left out of backups, and are gone when you uninstall the app or clear i
 | Spotify | Your login | If you connect Spotify |
 | Google Photos | Your login. The app sees only the albums you pick | If you connect Google Photos |
 | Untappd | The bar's email and read-only key | If you connect Untappd for Business |
+| The host of the cover | A request for the picture, at the address the speaker or Spotify gives | When a song has a cover on the internet |
 
 **Notification access** is only used to ask Android which song or video is playing. The app reads no notifications.
 

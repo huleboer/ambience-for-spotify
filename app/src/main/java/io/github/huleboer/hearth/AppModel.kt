@@ -99,7 +99,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     var video by mutableStateOf(Video.listFromJson(store.get("video")).firstOrNull() ?: PRESETS.first()); private set
     /** Whether a song's own music video takes the place of the background while it plays. */
-    var musicVideos by mutableStateOf(store.get("music_videos") == "on"); private set
+    var musicVideos by mutableStateOf(!BuildConfig.STORE && store.get("music_videos") == "on"); private set
     private var clips by mutableStateOf<List<Clip>>(emptyList())
     private var clipSong by mutableStateOf<NowPlaying?>(null)
     /** The music video on screen, or null for the background, as when the song has none or is paused. */
@@ -128,7 +128,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var corner by mutableStateOf(enumOf(store.get("corner"), Corner.BOTTOM_LEFT)); private set
     var size by mutableStateOf(enumOf(store.get("size"), CardSize.MEDIUM)); private set
 
-    var showLyrics by mutableStateOf(store.get("lyrics") == "on"); private set
+    var showLyrics by mutableStateOf(!BuildConfig.STORE && store.get("lyrics") == "on"); private set
     var lyricsPlace by mutableStateOf(enumOf(store.get("lyrics_place"), LyricsPlace.BOTTOM)); private set
     var lyricsLook by mutableStateOf(enumOf(store.get("lyrics_look"), Look.MORE)); private set
     var lyricsColor by mutableStateOf(enumOf(store.get("lyrics_color"), LyricsColor.WHITE)); private set
@@ -154,6 +154,22 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     var lyricsBox by mutableStateOf(store.get("lyrics_box") != "off"); private set
     var showClock by mutableStateOf(store.get("clock") != "off"); private set
     var night by mutableStateOf(store.get("night") == "on"); private set
+    /** The background of the store edition. */
+    var scene by mutableStateOf(enumOf(store.get("scene"), Scene.FIRE)); private set
+    fun choose(value: Scene) { scene = value; store.put("scene", value.name) }
+    fun turnScene(by: Int) = choose(Scene.entries[(scene.ordinal + by).mod(Scene.entries.size)])
+
+    /** The playlist that the song on the card comes from. */
+    val playlistName: String? get() = mine?.playlist?.takeIf { nowPlaying?.isSameSong(mine) == true }?.let { playlistNames[it] }?.ifEmpty { null }
+    private var playlistNames by mutableStateOf(mapOf<String, String>())
+    /** What the card says in place of the next songs, when Spotify doesn't tell them. */
+    val nextUnknown: String? get() = when {
+        !showNext || queueFor == null || queue.isNotEmpty() || queueProblem != null || nowPlaying?.isSameSong(queueFor) != true -> null
+        queueFor?.playlist == Spotify.DJ -> "The DJ picks the songs as it goes"
+        else -> "Spotify doesn't tell for this music"
+    }
+    /** The song that the queue was asked for at. */
+    private var queueFor by mutableStateOf<NowPlaying?>(null)
     /** What comes next. Only known with a Spotify login. */
     val nextSongs: List<NextSong> get() = if (nowPlaying?.isSameSong(mine) == true) queue else emptyList()
     /** Why there are no next songs, or null when there are, or when they are not wanted. */
@@ -165,6 +181,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             account == null -> "No next songs: your Spotify account isn't playing anything right now."
             nowPlaying?.isSameSong(account) != true -> "No next songs: your account is on “${account.title}”, not on the song in the room."
             queueProblem != null -> "No next songs: $queueProblem"
+            account.playlist == Spotify.DJ -> "No next songs: Spotify's DJ picks them as it goes."
             else -> "Spotify doesn't share the next songs for this music. That can happen with playlists made by Spotify."
         }
     }
@@ -458,7 +475,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Logging in is only possible with your own app IDs, so without them there is nothing to show. */
-    val canLogIn get() = !phone && (spotifyConnected || youtubeConnected || youtube.configured || spotify.clientId.isNotEmpty())
+    val canLogIn get() = !BuildConfig.STORE && !phone && (spotifyConnected || youtubeConnected || youtube.configured || spotify.clientId.isNotEmpty())
 
     private suspend fun loadLyrics(song: NowPlaying) {
         if (demo) { lyrics = DEMO_LYRICS; return }
@@ -515,6 +532,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 val playing = withContext(Dispatchers.IO) { spotify.nowPlaying() }
                 mine = playing
                 spotifyProblem = null
+                playing?.playlist?.takeIf { it !in playlistNames }?.let { id ->
+                    // Empty when Spotify won't say, so that it isn't asked again and again.
+                    val name = withContext(Dispatchers.IO) { try { spotify.playlistName(id) } catch (e: ApiException) { if (e.code == 429) throw e else "" } }
+                    playlistNames = playlistNames + (id to name)
+                }
                 // At each new song, and now and then, since the queue may change.
                 val song = playing?.let { it.title + it.artist }
                 if (song == null) queue = emptyList()
@@ -523,7 +545,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     askedCount = nextCount
                     askedAt = System.currentTimeMillis()
                     queue = try {
-                        withContext(Dispatchers.IO) { spotify.next(playing.playlist, nextCount) }.also { queueProblem = null }
+                        withContext(Dispatchers.IO) { spotify.next(playing.playlist, nextCount) }.also { queueProblem = null; queueFor = playing }
                     } catch (e: java.io.IOException) {
                         queueProblem = e.message
                         emptyList()
@@ -831,8 +853,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         queue = listOf(NextSong("Snowed In", "The Example Band", "Kari"), NextSong("Last Log Standing", "Demo & the Tapes", "you"), NextSong("Midnight Cocoa", "Nobody Real", "Ola"))
         wifiCode = Guests.wifiCode("Example guests", "example-password")
         jamLink = "https://open.spotify.com/"
-        mine = NowPlaying(title ?: "Embers in the Snow", "The Example Band", null, 214_000, 83_000, true)
-        home = null
+        if (BuildConfig.STORE) home = NowPlaying(title ?: "Embers in the Snow", "The Example Band", null, 214_000, 83_000, true, source = "Stereo")
+        else mine = NowPlaying(title ?: "Embers in the Snow", "The Example Band", null, 214_000, 83_000, true, playlist = "demo")
+        playlistNames = mapOf("demo" to "Winter evenings")
+        if (!BuildConfig.STORE) home = null
     }
 
     /** Debug builds only: a made-up bar, since Untappd for Business needs a subscription. */
@@ -851,7 +875,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         private fun prefs(context: Context) = PrefsKeyValue(context.getSharedPreferences("hearth", Context.MODE_PRIVATE))
-        fun wantsYouTubeApp(context: Context) = prefs(context).get("player") == Player.YOUTUBE.name
+        fun wantsYouTubeApp(context: Context) = !BuildConfig.STORE && prefs(context).get("player") == Player.YOUTUBE.name
     }
 }
 

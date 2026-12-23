@@ -20,8 +20,11 @@ android {
         applicationId = "io.github.huleboer.hearth"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+        manifestPlaceholders["label"] = "Ambience for Spotify"
+        // True in the store edition. The compiler then leaves out what it doesn't use.
+        buildConfigField("boolean", "STORE", "false")
     }
     // Google Play wants a key of its own, and it must never change. It is described in local.properties and kept outside git.
     local.getProperty("signing.file")?.trim()?.let { path ->
@@ -34,7 +37,12 @@ android {
     }
     buildTypes {
         // Only in debug builds: a release may be shared, and must not carry your IDs.
-        debug { ownIds.forEach { (name, key) -> buildConfigField("String", name, "\"${local.getProperty(key, "").trim()}\"") } }
+        // With -Pstore it looks like the store edition, which can't show the made-up song by itself.
+        debug {
+            val store = providers.gradleProperty("store").isPresent
+            if (store) buildConfigField("boolean", "STORE", "true")
+            ownIds.forEach { (name, key) -> buildConfigField("String", name, "\"${if (store) "" else local.getProperty(key, "").trim()}\"") }
+        }
         // Signed like the debug build, so that one can be installed on top of the other without losing the settings.
         release {
             signingConfig = signingConfigs.getByName("debug")
@@ -44,8 +52,14 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
-        // `./gradlew bundlePlay` makes the file for Google Play, once local.properties has the key.
-        signingConfigs.findByName("play")?.let { key -> create("play") { initWith(getByName("release")); matchingFallbacks += "release"; signingConfig = key } }
+        // The store edition, see docs/google-play.md. Google Play only takes it once local.properties has the key.
+        create("play") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            manifestPlaceholders["label"] = "Ambience TV"
+            buildConfigField("boolean", "STORE", "true")
+            signingConfigs.findByName("play")?.let { signingConfig = it }
+        }
         // For your own TV: as fast as the release, but with your IDs. Don't share it.
         create("own") {
             initWith(getByName("release"))
@@ -53,11 +67,18 @@ android {
             ownIds.forEach { (name, key) -> buildConfigField("String", name, "\"${local.getProperty(key, "").trim()}\"") }
         }
     }
+    listOf("debug", "release", "own").forEach { sourceSets[it].manifest.srcFile("src/full/AndroidManifest.xml") }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
+}
+
+// A name of its own, so that both editions can be installed. It can never change in Google Play.
+androidComponents {
+    val storeDebug = providers.gradleProperty("store").isPresent
+    onVariants { if (it.buildType == "play" || storeDebug && it.buildType == "debug") it.applicationId = "io.github.huleboer.ambience" }
 }
 
 dependencies {

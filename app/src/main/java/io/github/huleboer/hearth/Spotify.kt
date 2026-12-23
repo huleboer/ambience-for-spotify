@@ -109,10 +109,12 @@ class Spotify(
     fun setVolume(percent: Int) { send("/v1/me/player/volume?volume_percent=${percent.coerceIn(0, 100)}") { put(form()) } }
     fun skip(forward: Boolean) = send("/v1/me/player/" + if (forward) "next" else "previous") { post(form()) }
 
+    fun playlistName(id: String): String = if (id == LIKED) "Liked Songs" else get("/v1/playlists/$id?fields=name")?.optString("name").orEmpty().trim().take(100)
+
     /** The songs that come next. Spotify's own queue, so in the order it will play them, shuffled or not. */
     fun next(playlist: String?, count: Int): List<NextSong> {
         val queue = get("/v1/me/player/queue")?.optJSONArray("queue") ?: return emptyList()
-        val adders = playlist?.let(::addersOf).orEmpty()
+        val adders = playlist?.takeIf { it != LIKED && it != DJ }?.let(::addersOf).orEmpty()
         return (0 until minOf(queue.length(), count)).mapNotNull { queue.optJSONObject(it) }.map { song ->
             val artists = song.optJSONArray("artists")
             NextSong(
@@ -123,6 +125,7 @@ class Spotify(
             )
         }
     }
+
 
     private class Adders(val playlist: String, val bySong: Map<String, String>, val readAt: Long)
     @Volatile private var adders: Adders? = null
@@ -198,6 +201,9 @@ class Spotify(
     }
 
     companion object {
+        /** Spotify's DJ, which looks like a playlist. It picks one song at a time, so nobody can tell what comes next. */
+        const val DJ = "37i9dQZF1EYkqdzj48dyYq"
+        const val LIKED = "liked"
         const val DEFAULT_REDIRECT = "http://127.0.0.1:$PAIR_PORT/callback"
 
         fun parse(json: JSONObject): NowPlaying? {
@@ -217,7 +223,7 @@ class Spotify(
                 isPlaying = json.optBoolean("is_playing"),
                 album = item.optJSONObject("album")?.optString("name"),
                 leadArtist = artists?.optJSONObject(0)?.optString("name").orEmpty(),
-                playlist = json.optJSONObject("context")?.optString("uri")?.takeIf { it.startsWith("spotify:playlist:") }?.substringAfterLast(':'),
+                playlist = json.optJSONObject("context")?.optString("uri")?.let { if (it.endsWith(":collection")) LIKED else if (":playlist:" in it) it.substringAfterLast(':') else null },
             )
         }
 

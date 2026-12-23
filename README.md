@@ -26,8 +26,8 @@ shows what's playing on Spotify. For Android TV, Google TV and phones; made with
 - **Codes for guests** under *Guests*: to join your Wi-Fi, your Spotify Jam, or to send photos. See [Guests](#guests).
 - **A countdown** that stops the music, after 30 minutes or at ten o'clock, say. Keep the app open until then.
 - **Night mode** is like lamplight: dim, warm and with little blue, so that it draws less attention late in the evening.
-- **The next 3, 5 or 10 songs,** with who added them to the playlist, if you connect Spotify.
-- **Next and previous song from the remote:** the rewind and fast forward buttons, or channel up and down. Left and right can do it too, see *Settings*.
+- **The next 3, 5 or 10 songs,** with who added them, and the name of the playlist, if you connect Spotify. While its DJ picks the songs, the card says so instead.
+- **Next and previous song from the remote:** the rewind and fast forward buttons, or channel up and down. Left and right can do it too, see *Settings*. In the menu they only move around.
 - **Each choice explains itself:** move to it, and the text at the bottom tells what it does before you press OK.
 - **No login needed** for the rest. The app finds stereos in your home network that tell what they play, and also sees Spotify on the TV itself.
 - **Easy to pick a video:** ready-made fireplaces, Christmas, winter, beaches, waterfalls, northern lights, space, aquariums, Halloween and hell, YouTube search on the TV or on your phone, or paste a link.
@@ -51,6 +51,9 @@ The song, the bar and the codes in the screenshots are made-up examples.
    ```
 
 On a phone, just open the downloaded APK.
+
+The release also has *Ambience TV*, the edition made for Google Play: no YouTube, lyrics or Spotify login, but a fireplace, snow, northern lights and space
+that the app draws itself. Both can be installed, but use one at a time. [What differs, and why](docs/google-play.md).
 
 To build it yourself, with JDK 17 or newer and the Android SDK, run `./gradlew assembleRelease`. The APK ends up in
 `app/build/outputs/apk/release`. Uninstall the downloaded one first, since yours is signed with another key.
@@ -200,7 +203,7 @@ Don't share an APK that you built this way: your IDs are inside it.
 - YouTube may show **ads**, also if you have Premium: the YouTube login gives access to search and playlists, not to
   the player. Many long background videos have none.
 - This is for personal use. YouTube's terms don't allow apps to put things on top of its player, so don't publish it
-  in a store as it is. [docs/google-play.md](docs/google-play.md) lists what would have to change.
+  in a store. [The Google Play edition](docs/google-play.md) leaves those parts out.
 - **Lyrics** are off until you turn them on. They come from [LRCLIB](https://lrclib.net), a free database made by
   volunteers, so some songs have none. While lyrics are on, the title, artist, album and length of each song are sent
   there.
@@ -225,7 +228,7 @@ scripts/deploy.sh   # --skip-tests for a quicker push
 ```
 
 `scripts/measure.sh "what is new"` measures start time, memory and CPU on that TV and adds them to [performance](performance/README.md).
-`scripts/release.sh` builds the files of a release: the APK, an SBOM and checksums. See [SECURITY.md](SECURITY.md) for how the code is checked.
+`scripts/release.sh` builds the files of a release: the APK of both editions, an SBOM and checksums. See [SECURITY.md](SECURITY.md) for how the code is checked.
 
 ## License
 

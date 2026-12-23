@@ -57,7 +57,7 @@ internal fun Codes(model: AppModel, modifier: Modifier) = Row(modifier, horizont
 
 @Composable
 internal fun GuestSettings(model: AppModel) = Column(Modifier.padding(horizontal = 48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-    Setting("Codes beside the video") {
+    Setting(if (BuildConfig.STORE) "Codes beside the picture" else "Codes beside the video") {
         Choice("Off", !model.showCodes, help = "Guests only see the codes when you open this page.") { model.chooseCodes(false) }
         Choice("On", model.showCodes, help = "The codes for the Wi-Fi and the music stay on screen. Anyone who sees the TV can then join your network.") { model.chooseCodes(true) }
     }

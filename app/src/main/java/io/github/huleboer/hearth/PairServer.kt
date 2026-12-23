@@ -66,6 +66,8 @@ class PairServer(
 
     private fun route(session: IHTTPSession): Response {
         val query = session.parameters
+        // Not in the store edition, not even for who knows the address.
+        if (BuildConfig.STORE && session.uri.substringAfterLast('/') in setOf("callback", "spotify", "paste", "google", "youtube", "search", "video", "names")) return page("<p>That isn't in this edition.</p>", Response.Status.NOT_FOUND)
         if (session.uri == "/callback") {
             spotify.finishLogin(query["code"]?.first(), query["state"]?.first(), query["error"]?.first())
             onSpotify()
@@ -265,13 +267,13 @@ ${if (spotify.loggedIn && spotify.people.isNotEmpty()) """<section><details><sum
 <p>Spotify only tells their IDs. Give them names here.</p><form method=post action=/$key/names>
 ${spotify.people.joinToString("") { """<label>${esc(it)}<input name="name_${esc(it)}" value="${esc(spotify.givenName(it))}" autocomplete=off></label>""" }}
 <button>Save</button></form></details></section>""" else ""}
-<section><h2>Search YouTube</h2>
+${if (BuildConfig.STORE) "" else """<section><h2>Search YouTube</h2>
 <form method=post action=/$key/search><input name=query type=search placeholder="Rainy window, train ride, …" required autocomplete=off>
 <button>Search</button></form></section>
 
 <section><h2>Play a YouTube video</h2>
 <form method=post action=/$key/video><input name=link placeholder="Paste a YouTube link" required autocomplete=off>
-<button>Show on TV</button></form></section>
+<button>Show on TV</button></form></section>"""}
 
 <section><h2>Photos</h2><p>Your own slideshow on the TV.</p><a class=button href=/$key/photos>Photos from this phone</a>
 ${if (google.configured) "<h2 class=next>Google Photos ${badge(google.loggedIn)}</h2>" + if (google.loggedIn) "<p>Change the albums under Photos on the TV.</p>" else "<a class=button href=/$key/album>Log in and pick albums</a>" else ""}</section>
@@ -292,7 +294,7 @@ ${if (pub.untappd.ready) "<form method=post action=/$key/leave><button>Disconnec
 <form method=post action=/$key/untappd><label>Email<input name=email type=email required autocomplete=off></label>
 <label>Read only key<input name=token type=password required autocomplete=off></label><button>Connect</button></form>"""}</details></section>
 
-<section><details><summary>${if (spotifyReady && youtube.configured) "Change the app IDs" else "One-time setup (optional)"}</summary>
+${if (BuildConfig.STORE) "" else """<section><details><summary>${if (spotifyReady && youtube.configured) "Change the app IDs" else "One-time setup (optional)"}</summary>
 <p>The IDs of your own Spotify and Google apps. The README explains how to get them, and how to build them into the app.</p>
 <h2>Spotify</h2><form method=post action=/$key/spotify $target>
 <label>Client ID<input name=id value="${esc(spotify.clientId)}" required autocomplete=off autocapitalize=off></label>
@@ -301,22 +303,23 @@ ${if (pub.untappd.ready) "<form method=post action=/$key/leave><button>Disconnec
 <h2 class=next>YouTube</h2><form method=post action=/$key/google>
 <label>Client ID<input name=id value="${esc(youtube.clientId)}" required autocomplete=off autocapitalize=off></label>
 <label>Client secret<input name=secret type=password placeholder="${if (youtube.clientSecret.isEmpty()) "" else "saved"}" autocomplete=off></label>
-<button>Save and log in</button></form></details></section>"""
+<button>Save and log in</button></form></details></section>"""}"""
     }
 
     private fun badge(on: Boolean) = if (on) "<small class=on>connected</small>" else "<small>not connected</small>"
 
     private fun page(body: String, status: Response.Status = Response.Status.OK) = newFixedLengthResponse(status, "text/html; charset=utf-8", """
-<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Ambience for Spotify</title>
+<!doctype html><html lang=en><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>$APP</title>
 <style>textarea{box-sizing:border-box;width:100%;padding:.8rem;border-radius:10px;border:1px solid #6b5145;background:#1b1210;color:inherit;font:16px/1.4 system-ui,sans-serif;margin-bottom:.7rem}body{background:#1b1210;color:#f6e9dc;font:17px/1.5 system-ui,sans-serif;max-width:32rem;margin:auto;padding:1rem}
 h1{color:#ffa45c}h2{font-size:1.15rem;margin:0 0 .6rem}section{background:#2a1d18;border-radius:16px;padding:1.1rem;margin:1rem 0}
 input{box-sizing:border-box;width:100%;padding:.8rem;margin:.3rem 0 .7rem;border-radius:10px;border:1px solid #6b5145;background:#1b1210;color:inherit;font-size:16px}
 button,.button{display:block;box-sizing:border-box;width:100%;padding:.9rem;border:0;border-radius:999px;background:#ffa45c;color:#1b1210;font-size:1rem;font-weight:700;text-align:center;text-decoration:none}
 .green{background:#1ed760}small{color:#c0a99b;font-weight:400}.on{color:#1ed760}.ok,.bad{padding:1rem;border-radius:12px;background:#1d3a25}.bad{background:#5a1f1a}
 .code{font:700 2rem monospace;letter-spacing:.1em;text-align:center;margin:.5rem}.result{display:flex;gap:.8rem;align-items:center;text-align:left;border-radius:12px;padding:.5rem;margin:.5rem 0;background:#1b1210;color:inherit;font-weight:500}.result img{width:7.5rem;border-radius:8px}.result small{display:block}a{color:#ffa45c}.button{color:#1b1210}details{margin-top:.8rem}.next{margin-top:1.5rem}.grid{display:grid;grid-template-columns:1fr 1fr;gap:.7rem}.grid img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px}.grid button{padding:.4rem;background:#6b5145;color:inherit}p{color:#d8c4b6}</style>
-<h1>Ambience for Spotify</h1>$body</html>""".trimStart())
+<h1>$APP</h1>$body</html>""".trimStart())
 
     companion object {
+        private val APP = if (BuildConfig.STORE) "Ambience TV" else "Ambience for Spotify"
         private const val ALPHABET = "abcdefghjkmnpqrstuvwxyz23456789"
 
         private fun newKey() = SecureRandom().let { random -> (1..8).map { ALPHABET[random.nextInt(ALPHABET.length)] }.joinToString("") }

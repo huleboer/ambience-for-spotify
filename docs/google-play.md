@@ -1,35 +1,70 @@
-# Towards Google Play
+# The Google Play edition
 
-What Google Play and the services ask for, checked in December 2026. This is a reading of their terms, not legal advice.
+*Ambience TV* is a second edition of the same code, made to fit the rules of Google Play and of the services the full app uses.
+The full one, *Ambience for Spotify*, stays on GitHub. This is a reading of the terms in December 2026, not legal advice, and Google decides.
 
-## In the way
+## What is switched off, and why
 
 Google Play removes apps that use another service against its terms
-([policy](https://support.google.com/googleplay/android-developer/answer/16559646)). The app as it is does so in these places:
+([policy](https://support.google.com/googleplay/android-developer/answer/16559646)).
 
-| What | Rule | A way out |
-|---|---|---|
-| The song card, lyrics and menus lie on top of YouTube's player, and its links to other videos are hidden or covered | No overlays in front of any part of the player ([YouTube](https://developers.google.com/youtube/terms/required-minimum-functionality)) | Put them beside a smaller player, or use backgrounds of your own instead of YouTube |
-| Search without a login, and finding music videos, read YouTube's results page | No scraping ([YouTube](https://developers.google.com/youtube/terms/developer-policies)) | YouTube's official search, which has a small daily quota |
-| Music videos and photos that follow the song | Don't synchronise recordings with visual media ([Spotify](https://developer.spotify.com/policy)) | Leave it out when the song comes from Spotify, or ask Spotify |
-| Pub mode with Spotify | Spotify is for personal use, not for playing in bars | A music service that is licensed for businesses |
-| The name | Spotify has rules for the use of its name in app names | Check the rules, or pick a name without it |
+| Off in Ambience TV | Because |
+|---|---|
+| YouTube: background videos, music videos, search and sharing. SponsorBlock with it | Nothing may lie on top of YouTube's player ([rule](https://developers.google.com/youtube/terms/required-minimum-functionality)), and its pages may not be scraped ([rule](https://developers.google.com/youtube/terms/developer-policies)) |
+| The Spotify login, and with it the next songs and the playlist's name | Spotify only lets a few approved accounts use an app until it has granted more, and it is for personal use, not for bars ([policy](https://developer.spotify.com/policy)) |
+| Lyrics | They are written by volunteers, and nobody has cleared the rights to them |
+| Google Photos albums | Google must first review the app |
+| "Spotify" in the name | It avoids any doubt about who made the app |
 
-The likely way is an edition for the store without these parts, next to the full one on GitHub. Its background could be photos, which the
-app already has, and videos you may distribute.
+Instead of videos, the app draws a fireplace, a snowy night, northern lights and space by itself. What is left: the song card, from stereos in the
+network and from other apps on the TV, volume and next song, the countdown, photos from phones, guest codes, the bar menu, the clock and night mode.
 
-## Ready
+The switch is `BuildConfig.STORE`, set by the build type `play` in [app/build.gradle.kts](../app/build.gradle.kts). The manifest entries for YouTube are in
+`app/src/full` and are not part of this edition. To try it with a made-up song: `./gradlew -Pstore assembleDebug`.
 
-- Target API level 36, and no native code that only fits some devices.
-- Works with a remote only, has a TV banner, and doesn't need a touch screen.
-- No ads, tracking or accounts. [Privacy policy](privacy.md).
-- Logins are left out of backups. Only the permissions for internet and network state.
-- `./gradlew bundlePlay` makes the bundle that Google Play wants, once there is a key.
+## Build it
+
+`scripts/release.sh` makes the APK of both editions, and the bundle that Google Play wants in `app/build/outputs/bundle/play/app-play.aab`.
+Google Play only takes the bundle when it is signed with a key of your own:
+
+```sh
+keytool -genkeypair -keystore ~/ambience-upload.jks -alias upload -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Keep the file and its password outside git, with a copy somewhere safe, and add to `local.properties`:
+
+```properties
+signing.file=/home/you/ambience-upload.jks
+signing.alias=upload
+signing.password=...
+```
+
+The application ID is `io.github.huleboer.ambience`. **It can never change once the app is published.** Raise `versionCode` for each upload.
 
 ## Left to do, by the owner
 
-1. A developer account, and for new personal accounts a closed test first.
-2. A signing key. Keep it, and a copy, outside git, and add to `local.properties`: `signing.file`, `signing.alias` and `signing.password`.
-3. The *Data safety* form. [privacy.md](privacy.md) has the answers.
-4. Explain in the store why the app asks for notification access.
-5. If the login to Google Photos or YouTube is to work for everyone: Google's review of the app. For Spotify: its extended quota.
+1. A [developer account](https://play.google.com/console). New personal accounts must first run a closed test; the console tells with how many people and for how long.
+2. The key above, then upload the bundle. Under *Advanced settings > Form factors*, add Android TV, which has a review of its own.
+3. *Data safety* and the privacy policy: [privacy.md](privacy.md) has the answers.
+4. *Content rating*: the bar menu can show alcohol, which the user writes. Say so.
+5. *App access*: no login is needed. Tell the reviewers that the song card needs music on a stereo in the network, or notification access and a music app.
+6. The text and pictures below.
+
+## For the store page
+
+Pictures are in [store](store): the icon, the feature graphic, the TV banner and screenshots, with a made-up song.
+
+**Short description:** A fireplace, snow or northern lights on your TV, with the song that's playing.
+
+**Full description:**
+
+> Turn the TV into a fireplace, a snowy night, northern lights or a journey through space, or show your own photos. A small card tells which song is playing.
+>
+> - Finds stereos in your home network that share what they play, such as WiiM. Nothing to set up.
+> - Change the volume and the song, or stop the music after 30 minutes or at ten o'clock.
+> - Guests can scan a code to join your Wi-Fi or send photos to the TV.
+> - Show a bar menu beside the picture.
+> - Night mode with dim, warm light.
+> - No account, no ads, no tracking.
+>
+> To show music from an app on the TV itself, the app asks for notification access. Android requires that to see which song another app is playing. No notifications are read, and it is optional.
