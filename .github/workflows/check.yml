@@ -1,0 +1,29 @@
+name: Check
+on:
+  push: { branches: [main] }
+  pull_request:
+  schedule: [{ cron: "23 4 * * 1" }]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 21 }
+      - run: ./gradlew testDebugUnitTest lintDebug assembleRelease :app:cyclonedxDirectBom
+  codeql:
+    runs-on: ubuntu-latest
+    permissions: { contents: read, security-events: write }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: { distribution: temurin, java-version: 21 }
+      # CodeQL can't read the newest Kotlin yet. Only this scan uses an older one. Drop the line when it can.
+      - run: sed -i -E 's/(plugin.compose"\) version ")[^"]+/\12.4.21/' build.gradle.kts
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with: { languages: java-kotlin, build-mode: manual, queries: security-extended }
+      - run: ./gradlew --no-daemon --no-build-cache compileDebugKotlin
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7

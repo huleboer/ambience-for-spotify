@@ -1,43 +1,111 @@
 <!doctype html>
-<html>
+<html class="LOOK">
 <head>
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden;border:0}</style>
+<style>html,body,#player{margin:0;width:100%;height:100%;background:#000;overflow:hidden;border:0}
+/* Like lamplight: dim and muted, and the orange veil takes most of the blue. WebView ignores SVG filters here. */
+.night #player{filter:saturate(.55) brightness(.6)}
+.night body::after{content:'';position:fixed;inset:0;background:#ff9c50;mix-blend-mode:multiply}
+/* A filter costs too much on a weak device. A warm, dark veil comes close. */
+.night.light #player{filter:none}
+.night.light body::after{background:rgba(34,16,4,.66);mix-blend-mode:normal}</style>
 </head>
 <body>
 <div id="player"></div>
 <script>
 var player, wanted = 'VIDEO_ID', ready = false;
+// When the song began, for a music video. Null for a background.
+var songStart = SONG_START, skips = SKIPS, synced = 0;
+// Where in the video the song is now. The song stands still in the parts to skip.
+function songAt() {
+  var at = Math.max(0, (Date.now() - songStart) / 1000);
+  skips.forEach(function (s) { if (at >= s[0] - .1) at += s[1] - s[0]; });
+  return at;
+}
 function onYouTubeIframeAPIReady() {
   player = new YT.Player('player', {
     width: '100%', height: '100%', videoId: wanted,
     playerVars: { autoplay: 1, mute: 1, controls: 0, disablekb: 1, fs: 0, rel: 0, playsinline: 1,
                   iv_load_policy: 3, cc_load_policy: 0, origin: location.origin, widget_referrer: location.origin },
     events: {
-      onReady: function () { ready = true; player.mute(); show(wanted); },
+      onReady: function () { ready = true; resting = hearth.resting(); sound(); quality(LINES); show(wanted, songStart, skips); },
       onStateChange: function (e) {
-        player.mute();
-        if (e.data === YT.PlayerState.ENDED) { player.seekTo(0); player.playVideo(); }
+        sound();
+        if (e.data === YT.PlayerState.ENDED) { if (songStart !== null) return end(); player.seekTo(0); player.playVideo(); }
+        if (resting && e.data === YT.PlayerState.PLAYING) player.pauseVideo(); // a video that was loaded meanwhile
         hearth.playing(e.data === YT.PlayerState.PLAYING);
       },
-      onError: function (e) { hearth.error(e.data); }
+      onError: function (e) { hearth.error(e.data, wanted); }
     }
   });
 }
-function show(id) {
-  wanted = id;
-  if (ready) { player.mute(); player.loadVideoById(id); }
+// Asks the app how loud the video may be. Losing the sound to another app pauses the video, so it is started again.
+var resting = false;
+function sound() {
+  if (!ready) return;
+  var v = resting ? 0 : hearth.volume();
+  if (v > 0) { player.setVolume(v); if (player.isMuted()) player.unMute(); }
+  else if (!player.isMuted()) { player.mute(); if (!resting) player.playVideo(); }
+}
+function rest(on) {
+  resting = on;
+  if (!ready) return;
+  sound();
+  if (on) player.pauseVideo(); else player.playVideo();
+}
+// YouTube ignores requests for a quality and picks one that fits the player's size. So the player gets the size of the
+// wanted quality, and is scaled to fill the screen. YouTube still goes lower when the network is slow.
+function quality(lines) {
+  if (!ready) return;
+  var k = lines / (window.devicePixelRatio || 1) / window.innerHeight, frame = document.getElementById('player');
+  frame.style.width = frame.style.height = 100 * k + '%';
+  frame.style.transformOrigin = '0 0';
+  frame.style.transform = 'scale(' + 1 / k + ')';
+}
+// Collects quick presses into one jump.
+var target = null, jump;
+function seek(by) {
+  if (!ready || songStart !== null) return;
+  var length = player.getDuration();
+  if (!length || (player.getVideoData() || {}).isLive) return;
+  target = Math.max(0, Math.min(length - 5, (target === null ? player.getCurrentTime() : target) + by));
+  hearth.position(target, length);
+  clearTimeout(jump);
+  jump = setTimeout(function () { player.seekTo(target, true); player.playVideo(); target = null; }, 350);
+}
+// Stops at the last picture, before YouTube's end screen.
+var over = false;
+function end() { if (over) return; over = true; player.pauseVideo(); hearth.ended(wanted); }
+function follow(start) { songStart = start; synced = 0; }
+var rate = 1;
+function speed(to) { if (to !== rate) { rate = to; player.setPlaybackRate(to); } }
+function show(id, start, parts) {
+  if (ready) speed(1);
+  wanted = id; songStart = start; skips = parts || []; synced = Date.now(); over = false;
+  clearTimeout(jump); target = null;
+  if (ready) { sound(); player.loadVideoById({ videoId: id, startSeconds: start === null ? 0 : songAt() }); }
 }
 // Starts over just before the end, so that YouTube never gets to show its end screen. ENDED above is the fallback.
 setInterval(function () {
   if (!ready || player.getPlayerState() !== YT.PlayerState.PLAYING) return;
   var length = player.getDuration(), live = (player.getVideoData() || {}).isLive;
+  if (songStart !== null) {
+    // Slow loading leaves the video behind the song, and somebody may have wound the song.
+    if (length > 10 && Math.max(songAt(), player.getCurrentTime()) > length - 1.5) return end();
+    // Far off: jump. Close: play a little faster or slower until it fits, which nobody hears since the video is silent.
+    if (Date.now() < songStart) return; // the song is in a start that the video lacks
+    var off = songAt() - player.getCurrentTime(), size = Math.abs(off);
+    if (size > 2) { if (Date.now() - synced > 6000) { synced = Date.now(); speed(1); player.seekTo(songAt() + .5, true); } }
+    else if (size > .15) speed(off > 0 ? 1.25 : .75);
+    else if (size < .07 || (off > 0) !== (rate > 1)) speed(1);
+    return;
+  }
   if (!live && length > 10 && player.getCurrentTime() > length - 1.5) player.seekTo(0, true);
-}, 250);
+}, 200);
 // Keeps the fire burning all evening, also if YouTube pauses or the network drops for a while.
 setInterval(function () {
-  if (!ready) return;
+  if (!ready || resting || over) return;
   var s = player.getPlayerState();
   if (s !== YT.PlayerState.PLAYING && s !== YT.PlayerState.BUFFERING) player.playVideo();
 }, 20000);

@@ -10,6 +10,24 @@ import kotlin.math.abs
 
 data class LyricLine(val atMs: Long, val text: String)
 
+/** How long the singing of a line takes. A long gap is mostly a pause after the line, not slow singing. */
+fun sungTime(words: List<String>, length: Long) = (length * .9).coerceAtMost(words.size * 800.0)
+
+/**
+ * Which of the [words] is being sung [since] ms into a line that has [length] ms until the next one.
+ * An estimate: the lyrics only tell when each line starts, so longer words simply get more of the time.
+ */
+fun wordAt(words: List<String>, since: Long, length: Long): Int {
+    val sung = sungTime(words, length)
+    val total = words.sumOf { it.length + 2 }
+    var end = 0.0
+    words.forEachIndexed { index, word ->
+        end += sung * (word.length + 2) / total
+        if (since < end) return index
+    }
+    return words.lastIndex
+}
+
 /** Time-stamped lyrics from LRCLIB, a free and open database. Spotify's own API doesn't offer lyrics. */
 class Lyrics(private val client: OkHttpClient = http, private val api: String = "https://lrclib.net") {
 

@@ -1,0 +1,5 @@
+date,version,commit,device,apk_mb,start_ms,memory_mb,free_mb,cpu_percent,janky_percent,note
+2026-12-23,1.0,333e51e+,"SHIELD Android TV, Android 11",12,3100,,312,77,,"Before the optimisation: a debug build. By hand, one run"
+2026-12-23,1.0,333e51e+,"SHIELD Android TV, Android 11",1.6,2000,,389,65,,"Smaller and optimised build. By hand, one run"
+2026-12-23,1.1,333e51e+,"SHIELD Android TV, Android 11",1.58,862,406,747,222,0.22,"Music videos, pub mode, security fixes"
+2026-12-23,1.1,333e51e+,"SHIELD Android TV, Android 11",1.63,650,395,423,69,12.50,"With the YouTube app as the player. Photos, guest codes, volume and help texts"

@@ -12,7 +12,8 @@ class ApiException(val code: Int, val error: String, message: String, val retryA
 /** The saved login is no longer valid; the user has to log in again. */
 class LoginExpired(service: String) : IOException("Your $service login has expired. Please log in again.")
 
-val http: OkHttpClient = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).build()
+/** Never lets a redirect lead from https to plain http, since the requests may carry a login. */
+val http: OkHttpClient = OkHttpClient.Builder().callTimeout(20, TimeUnit.SECONDS).followSslRedirects(false).build()
 
 fun form(vararg fields: Pair<String, String>) =
     FormBody.Builder().apply { fields.forEach { (k, v) -> add(k, v) } }.build()

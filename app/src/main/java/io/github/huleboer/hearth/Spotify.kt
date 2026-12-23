@@ -24,10 +24,14 @@ data class NowPlaying(
     val art: Any? = null,
     /** What it plays on, for the card. */
     val source: String = "Spotify",
+    /** The playlist it plays from, if any. */
+    val playlist: String? = null,
 ) {
     fun progressAt(now: Long) =
         (if (isPlaying) progressMs + now - fetchedAt else progressMs).coerceIn(0, durationMs.coerceAtLeast(0))
 }
+
+data class NextSong(val title: String, val artist: String, val addedBy: String?)
 
 /** Spotify login (Authorization Code with PKCE, so no client secret) and the currently playing track. */
 class Spotify(
@@ -62,7 +66,7 @@ class Spotify(
             .addQueryParameter("client_id", clientId)
             .addQueryParameter("response_type", "code")
             .addQueryParameter("redirect_uri", redirectUri)
-            .addQueryParameter("scope", "user-read-currently-playing")
+            .addQueryParameter("scope", "user-read-currently-playing user-read-playback-state user-modify-playback-state playlist-read-private playlist-read-collaborative")
             .addQueryParameter("state", state)
             .addQueryParameter("code_challenge_method", "S256")
             .addQueryParameter("code_challenge", challenge(verifier))
@@ -93,16 +97,79 @@ class Spotify(
     }
 
     fun nowPlaying(): NowPlaying? {
-        val url = "$api/v1/me/player/currently-playing?additional_types=track,episode"
-        fun fetch() = client.json(Request.Builder().url(url).header("Authorization", "Bearer ${validToken()}").build())
-        val json = try {
+        return get("/v1/me/player/currently-playing?additional_types=track,episode")?.let(::parse)
+    }
+
+    fun pause() {
+        if (nowPlaying()?.isPlaying == true) send("/v1/me/player/pause") { put(form()) }
+    }
+
+    /** How loud the device that plays is, from 0 to 100, or null if Spotify can't change it there. */
+    fun volume(): Int? = get("/v1/me/player")?.optJSONObject("device")?.takeIf { it.optBoolean("supports_volume", true) && !it.isNull("volume_percent") }?.getInt("volume_percent")
+    fun setVolume(percent: Int) { send("/v1/me/player/volume?volume_percent=${percent.coerceIn(0, 100)}") { put(form()) } }
+    fun skip(forward: Boolean) = send("/v1/me/player/" + if (forward) "next" else "previous") { post(form()) }
+
+    /** The songs that come next. Spotify's own queue, so in the order it will play them, shuffled or not. */
+    fun next(playlist: String?, count: Int): List<NextSong> {
+        val queue = get("/v1/me/player/queue")?.optJSONArray("queue") ?: return emptyList()
+        val adders = playlist?.let(::addersOf).orEmpty()
+        return (0 until minOf(queue.length(), count)).mapNotNull { queue.optJSONObject(it) }.map { song ->
+            val artists = song.optJSONArray("artists")
+            NextSong(
+                song.optString("name"),
+                artists?.let { list -> (0 until list.length()).joinToString(", ") { list.getJSONObject(it).optString("name") } }
+                    ?: song.optJSONObject("show")?.optString("name").orEmpty(),
+                adders[song.optString("uri")]?.let(::nameOf),
+            )
+        }
+    }
+
+    private class Adders(val playlist: String, val bySong: Map<String, String>, val readAt: Long)
+    @Volatile private var adders: Adders? = null
+    private var ownId: String? = null
+
+    /** Who added each song. Spotify only tells for playlists of your own, so it may be empty. */
+    private fun addersOf(playlist: String): Map<String, String> {
+        adders?.let { if (it.playlist == playlist && System.currentTimeMillis() - it.readAt < 600_000) return it.bySong }
+        val found = HashMap<String, String>()
+        try {
+            if (ownId == null) ownId = get("/v1/me")?.optString("id")
+            for (page in 0 until 20) {
+                val json = get("/v1/playlists/$playlist/items?limit=100&offset=${page * 100}&fields=next,items(added_by(id),item(uri))") ?: break
+                val items = json.optJSONArray("items") ?: break
+                for (i in 0 until items.length()) {
+                    val item = items.optJSONObject(i) ?: continue
+                    val song = item.optJSONObject("item")?.optString("uri").orEmpty()
+                    val who = item.optJSONObject("added_by")?.optString("id").orEmpty()
+                    if (song.isNotEmpty() && who.isNotEmpty()) found[song] = who
+                }
+                if (json.isNull("next")) break
+            }
+        } catch (_: ApiException) {
+            // Not your playlist, or too many questions. The songs are shown without names.
+        }
+        adders = Adders(playlist, found, System.currentTimeMillis())
+        return found
+    }
+
+    /** Spotify gives no names of other people, only their IDs, so you can name them yourself on the phone page. */
+    val people: List<String> get() = adders?.bySong?.values?.distinct().orEmpty().filter { it != ownId }.sorted()
+    private fun names() = runCatching { JSONObject(store.get("spotify_names") ?: "{}") }.getOrDefault(JSONObject())
+    fun givenName(id: String): String = names().optString(id)
+    fun giveName(id: String, name: String) = store.put("spotify_names", names().put(id, name.trim().take(40)).toString())
+    private fun nameOf(id: String) = givenName(id).ifEmpty { if (id == ownId) "you" else id }
+
+    private fun get(path: String) = send(path) { this }
+
+    private fun send(path: String, how: Request.Builder.() -> Request.Builder): JSONObject? {
+        fun fetch() = client.json(Request.Builder().url(api + path).how().header("Authorization", "Bearer ${validToken()}").build())
+        return try {
             fetch()
         } catch (e: ApiException) {
             if (e.code != 401) throw e
             synchronized(this) { accessToken = null }
             fetch()
         }
-        return json?.let(::parse)
     }
 
     @Synchronized
@@ -150,6 +217,7 @@ class Spotify(
                 isPlaying = json.optBoolean("is_playing"),
                 album = item.optJSONObject("album")?.optString("name"),
                 leadArtist = artists?.optJSONObject(0)?.optString("name").orEmpty(),
+                playlist = json.optJSONObject("context")?.optString("uri")?.takeIf { it.startsWith("spotify:playlist:") }?.substringAfterLast(':'),
             )
         }
 

@@ -3,6 +3,7 @@ package io.github.huleboer.hearth
 import android.content.ComponentName
 import android.content.Context
 import android.media.MediaMetadata
+import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.SystemClock
@@ -19,10 +20,45 @@ class MusicAccess : NotificationListenerService()
 class DeviceMusic(private val context: Context) {
     private val sessions = context.getSystemService(MediaSessionManager::class.java)
 
+    private fun spotify() = sessions.getActiveSessions(ComponentName(context, MusicAccess::class.java))
+        .firstOrNull { it.packageName.startsWith("com.spotify.") }
+
+    /** Whether Spotify's sound comes from this very device, and not from a speaker that it controls. */
+    fun soundsHere(): Boolean = try {
+        spotify()?.let {
+            it.playbackState?.state == PlaybackState.STATE_PLAYING && it.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_LOCAL
+        } == true
+    } catch (_: SecurityException) {
+        false
+    }
+
+    /** True if Spotify was playing here and is now asked to pause. */
+    fun pause(): Boolean {
+        val spotify = try { spotify() } catch (_: SecurityException) { null }
+        if (spotify?.playbackState?.state != PlaybackState.STATE_PLAYING) return false
+        spotify.transportControls.pause()
+        return true
+    }
+
+    /** True if Spotify is on here and is now asked to change the song. */
+    fun skip(forward: Boolean): Boolean {
+        val controls = try { spotify()?.takeIf { it.metadata != null }?.transportControls } catch (_: SecurityException) { null } ?: return false
+        if (forward) controls.skipToNext() else controls.skipToPrevious()
+        return true
+    }
+
+    /** Only while Spotify here controls another speaker. Its sound from this device follows the remote's own volume buttons. */
+    private fun remote() = try { spotify()?.takeIf { it.playbackInfo?.playbackType == MediaController.PlaybackInfo.PLAYBACK_TYPE_REMOTE && it.playbackInfo!!.maxVolume > 0 } } catch (_: SecurityException) { null }
+    fun volume(): Int? = remote()?.playbackInfo?.let { it.currentVolume * 100 / it.maxVolume }
+    fun setVolume(percent: Int): Boolean {
+        val remote = remote() ?: return false
+        remote.setVolumeTo(Math.round(percent.coerceIn(0, 100) * remote.playbackInfo!!.maxVolume / 100f), 0)
+        return true
+    }
+
     /** Throws [SecurityException] without notification access. */
     fun nowPlaying(): NowPlaying? {
-        val spotify = sessions.getActiveSessions(ComponentName(context, MusicAccess::class.java))
-            .firstOrNull { it.packageName.startsWith("com.spotify.") } ?: return null
+        val spotify = spotify() ?: return null
         val state = spotify.playbackState ?: return null
         if (state.state == PlaybackState.STATE_NONE || state.state == PlaybackState.STATE_STOPPED || state.state == PlaybackState.STATE_ERROR) return null
         val data = spotify.metadata ?: return null
@@ -47,4 +83,10 @@ class DeviceMusic(private val context: Context) {
 fun NowPlaying.stillShows(next: NowPlaying) =
     title == next.title && source == next.source && artist == next.artist && album == next.album && isPlaying == next.isPlaying &&
         durationMs == next.durationMs && artUrl == next.artUrl && (art == null) == (next.art == null) &&
-        abs(progressAt(next.fetchedAt) - next.progressAt(next.fetchedAt)) < 1_500
+        abs(progressAt(next.fetchedAt) - next.progressAt(next.fetchedAt)) < if (isPlaying) 250 else 1_500
+
+/** The music in the room goes before what your account plays, which may be somewhere else. What plays goes before what is paused. */
+fun onCard(home: NowPlaying?, account: NowPlaying?) = listOfNotNull(home, account).let { all -> all.firstOrNull { it.isPlaying } ?: all.firstOrNull() }
+
+/** Speakers and Spotify may write the same title a little differently. */
+fun NowPlaying.isSameSong(other: NowPlaying?) = other != null && Lyrics.plainTitle(title).equals(Lyrics.plainTitle(other.title), ignoreCase = true)

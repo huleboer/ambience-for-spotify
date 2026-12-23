@@ -1,6 +1,7 @@
 package io.github.huleboer.hearth
 
 import android.content.SharedPreferences
+import android.os.Looper
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -12,7 +13,11 @@ interface KeyValue {
 
 class PrefsKeyValue(private val prefs: SharedPreferences) : KeyValue {
     override fun get(key: String): String? = prefs.getString(key, null)
-    override fun put(key: String, value: String?) = prefs.edit().putString(key, value).apply()
+    /** What comes from the phone page is on disk before the phone hears that it is saved, in case the TV is switched off right then. */
+    override fun put(key: String, value: String?) {
+        val change = prefs.edit().putString(key, value)
+        if (Looper.myLooper() == Looper.getMainLooper()) change.apply() else change.commit()
+    }
 }
 
 /** Answers with [defaults] for what hasn't been saved. */
@@ -21,7 +26,8 @@ class WithDefaults(private val store: KeyValue, defaults: Map<String, String>) :
     override fun get(key: String): String? = store.get(key) ?: defaults[key]
 }
 
-data class Video(val id: String, val title: String, val channel: String = "", val duration: String = "") {
+/** [verified] is whether YouTube has confirmed who the channel belongs to, such as an artist or a record company. Only known right after a search. */
+data class Video(val id: String, val title: String, val channel: String = "", val duration: String = "", val verified: Boolean = false) {
     val thumbnail get() = "https://i.ytimg.com/vi/$id/hqdefault.jpg"
 
     fun toJson(): JSONObject = JSONObject().put("id", id).put("title", title).put("channel", channel).put("duration", duration)

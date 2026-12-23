@@ -9,10 +9,10 @@ cd "$(dirname "$0")/.."
 fail() { echo "deploy: $*" >&2; exit 1; }
 prop() { [ ! -f local.properties ] || sed -n "s/^$1=//p" local.properties | tail -n 1 | tr -d '\r'; }
 
-tasks=(testDebugUnitTest assembleDebug)
+tasks=(testDebugUnitTest assembleOwn)
 case "${1-}" in
   "") ;;
-  --skip-tests) tasks=(assembleDebug) ;;
+  --skip-tests) tasks=(assembleOwn) ;;
   *) fail "usage: scripts/deploy.sh [--skip-tests]" ;;
 esac
 
@@ -45,6 +45,6 @@ if [[ $(state) == *unauthorized* ]]; then
 fi
 [ "$(state)" = device ] || fail "no connection to the TV: $(state)"
 
-"$adb" -s "$tv" install -r app/build/outputs/apk/debug/app-debug.apk
+"$adb" -s "$tv" install -r app/build/outputs/apk/own/app-own.apk
 "$adb" -s "$tv" shell am start -n io.github.huleboer.hearth/.MainActivity
 echo "Ambience for Spotify is installed and started on the TV."

@@ -5,10 +5,13 @@
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- allowBackup=false: login tokens must not leave the device.
+    <queries><package android:name="com.google.android.youtube.tv" /></queries>
+
+    <!-- allowBackup=false and no_transfer: login tokens must not leave the device, also not when you move to a new one.
          usesCleartextTraffic: speakers in the home network only speak http. Everything on the internet uses https. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/no_transfer"
         android:banner="@drawable/banner"
         android:icon="@drawable/icon"
         android:label="Ambience for Spotify"
@@ -31,6 +34,21 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".OverYouTube"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity="io.github.huleboer.hearth.over"
+            android:theme="@style/Theme.Hearth.Over" />
+        <activity
+            android:name=".Opener"
+            android:configChanges="keyboard|keyboardHidden|navigation|orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:taskAffinity="io.github.huleboer.hearth.over"
+            android:theme="@style/Theme.Hearth.Over" />
         <!-- Reads nothing itself. Its notification access lets the app see what Spotify on this TV is playing. -->
         <service
             android:name=".MusicAccess"

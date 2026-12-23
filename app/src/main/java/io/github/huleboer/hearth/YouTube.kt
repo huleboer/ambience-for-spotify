@@ -4,61 +4,43 @@ import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
 
-data class DeviceCode(val deviceCode: String, val userCode: String, val url: String, val intervalSec: Long, val expiresAt: Long)
 data class Playlist(val id: String, val title: String)
 
-/** YouTube login (Google's code-on-TV device flow), search and the user's own playlists. */
+/** Search, and with a login the user's own playlists. */
 class YouTube(
-    private val store: KeyValue,
+    store: KeyValue,
     private val client: OkHttpClient = http,
-    private val oauth: String = "https://oauth2.googleapis.com",
+    oauth: String = "https://oauth2.googleapis.com",
     private val api: String = "https://www.googleapis.com/youtube/v3",
     private val site: String = "https://www.youtube.com",
-) {
-    private var accessToken: String? = null
-    private var expiresAt = 0L
+) : GoogleLogin(store, client, oauth, "YouTube", "google_refresh", "https://www.googleapis.com/auth/youtube.readonly") {
 
-    var clientId: String
-        get() = store.get("google_client_id").orEmpty()
-        set(value) = store.put("google_client_id", value)
-    var clientSecret: String
-        get() = store.get("google_client_secret").orEmpty()
-        set(value) = store.put("google_client_secret", value)
-    val configured get() = clientId.isNotEmpty() && clientSecret.isNotEmpty()
-    val loggedIn get() = store.get("google_refresh") != null
+    fun search(query: String): List<Video> = if (loggedIn) searchApi(query) else searchPage(query)
 
-    fun beginLogin(): DeviceCode {
-        val json = post("device/code", "client_id" to clientId, "scope" to "https://www.googleapis.com/auth/youtube.readonly")
-        return DeviceCode(
-            json.getString("device_code"), json.getString("user_code"),
-            json.optString("verification_url").ifEmpty { "https://www.google.com/device" },
-            json.optLong("interval", 5), System.currentTimeMillis() + json.optLong("expires_in", 1800) * 1000,
-        )
+    /** Without a login: reads YouTube's ordinary results page, as a browser would. */
+    fun searchPage(query: String): List<Video> {
+        val url = "$site/results".toHttpUrl().newBuilder().addQueryParameter("search_query", query).build()
+        return parseResults(page(url))
     }
 
-    enum class Poll { DONE, WAITING, SLOWER }
+    /** When a video's links to other videos come up, in seconds, or null if it has none. YouTube puts them over the last part of the picture. */
+    fun linksAt(id: String): Double? = parseLinks(page("$site/watch".toHttpUrl().newBuilder().addQueryParameter("v", id).build()))
 
-    fun pollLogin(code: DeviceCode): Poll = try {
-        save(post("token", "client_id" to clientId, "client_secret" to clientSecret,
-            "device_code" to code.deviceCode, "grant_type" to "urn:ietf:params:oauth:grant-type:device_code"))
-        Poll.DONE
-    } catch (e: ApiException) {
-        when (e.error) {
-            "authorization_pending" -> Poll.WAITING
-            "slow_down" -> Poll.SLOWER
-            else -> throw e
+    private fun page(url: okhttp3.HttpUrl): String {
+        val request = Request.Builder().url(url).header("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/130.0 Safari/537.36")
+            .header("Accept-Language", "en").header("Cookie", "SOCS=CAI").build() // else Europe gets a consent page
+        return client.newCall(request).execute().use {
+            if (!it.isSuccessful) throw IOException("HTTP ${it.code}")
+            it.body.string()
         }
     }
 
-    @Synchronized
-    fun logout() {
-        store.put("google_refresh", null)
-        accessToken = null
-    }
-
-    fun search(query: String): List<Video> {
+    private fun searchApi(query: String): List<Video> {
         val items = items("search", "part" to "snippet", "type" to "video", "videoEmbeddable" to "true",
             "maxResults" to "25", "q" to query)
         return withDurations(items.mapNotNull { toVideo(it.optJSONObject("id")?.optString("videoId"), it) })
@@ -103,34 +85,43 @@ class YouTube(
         return (0 until array.length()).map { array.getJSONObject(it) }
     }
 
-    @Synchronized
-    private fun validToken(): String {
-        accessToken?.let { if (System.currentTimeMillis() < expiresAt) return it }
-        val refresh = store.get("google_refresh") ?: throw LoginExpired("YouTube")
-        try {
-            save(post("token", "client_id" to clientId, "client_secret" to clientSecret,
-                "refresh_token" to refresh, "grant_type" to "refresh_token"))
-        } catch (e: ApiException) {
-            if (e.error != "invalid_grant") throw e
-            logout()
-            throw LoginExpired("YouTube")
-        }
-        return accessToken!!
-    }
-
-    private fun post(path: String, vararg fields: Pair<String, String>) =
-        client.json(Request.Builder().url("$oauth/$path").post(form(*fields)).build())
-            ?: throw ApiException(204, "", "Google sent an empty answer")
-
-    @Synchronized
-    private fun save(json: JSONObject) {
-        accessToken = json.getString("access_token")
-        expiresAt = System.currentTimeMillis() + (json.optLong("expires_in", 3600) - 60) * 1000
-        json.optString("refresh_token").takeIf { it.isNotEmpty() }?.let { store.put("google_refresh", it) }
-    }
-
     companion object {
         val ID = Regex("[A-Za-z0-9_-]{11}")
+
+        private val LINK = Regex(""""endscreenElementRenderer":\{.*?"startMs":"(\d+)"""")
+
+        fun parseLinks(page: String): Double? {
+            if (""""playabilityStatus":{"status":"OK"""" !in page) throw IOException("YouTube didn't show the video's page")
+            return LINK.findAll(page).minOfOrNull { it.groupValues[1].toLong() }?.let { it / 1000.0 }
+        }
+
+        fun parseResults(page: String): List<Video> {
+            val start = "var ytInitialData = "
+            if (start !in page) throw IOException("YouTube's results page has changed")
+            val data = try {
+                JSONObject(page.substringAfter(start).substringBefore(";</script>"))
+            } catch (_: JSONException) {
+                throw IOException("YouTube's results page has changed")
+            }
+            fun text(json: JSONObject?) = json?.optString("simpleText")?.ifEmpty { null }
+                ?: json?.optJSONArray("runs")?.let { runs -> (0 until runs.length()).joinToString("") { runs.getJSONObject(it).optString("text") } }.orEmpty()
+            val found = LinkedHashMap<String, Video>()
+            fun walk(node: Any?) {
+                when (node) {
+                    is JSONArray -> for (i in 0 until node.length()) walk(node.opt(i))
+                    is JSONObject -> {
+                        val video = node.optJSONObject("videoRenderer")
+                        val id = video?.optString("videoId").orEmpty()
+                        if (video != null && ID.matches(id)) {
+                            found[id] = Video(id, text(video.optJSONObject("title")).ifEmpty { id }, text(video.optJSONObject("ownerText")),
+                                text(video.optJSONObject("lengthText")).ifEmpty { "LIVE" }, "_VERIFIED" in video.optJSONArray("ownerBadges")?.toString().orEmpty())
+                        } else node.keys().forEach { walk(node.opt(it)) }
+                    }
+                }
+            }
+            walk(data)
+            return found.values.take(25)
+        }
 
         /** Accepts a bare id or any usual YouTube address, also inside shared text. */
         fun videoId(text: String): String? {
